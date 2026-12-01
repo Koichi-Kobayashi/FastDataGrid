@@ -68,6 +68,7 @@ public sealed partial class FastDataGrid : Decorator
         Loaded += (_, _) => Refresh();
         Unloaded += (_, _) =>
         {
+            EndColumnResize();
             ObserveRows(new(0, 0));
             CancelPendingSort();
         };
@@ -180,6 +181,7 @@ public sealed partial class FastDataGrid : Decorator
         CheckSortColumns();
         InvalidateIdentity();
         Refresh();
+        EndColumnResize();
     }
 
     private void ObserveColumn(FastDataGridColumn column)
@@ -190,7 +192,11 @@ public sealed partial class FastDataGrid : Decorator
 
     private void ColumnChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(FastDataGridColumn.Width)) Layout.Reset(Columns);
+        if (e.PropertyName == nameof(FastDataGridColumn.Width))
+        {
+            Layout.Reset(Columns);
+            AutomationViewportChanged();
+        }
         if (sender is FastDataGridColumn column && e.PropertyName is nameof(FastDataGridColumn.Binding)
             or nameof(FastDataGridColumn.ValueSelector) or nameof(FastDataGridColumn.SortKeySelector) or nameof(FastDataGridColumn.CanUserSort))
             InvalidateSortKey(column);
@@ -275,6 +281,11 @@ public sealed partial class FastDataGrid : Decorator
         base.OnMouseLeftButtonDown(e);
         if (e.Handled) return;
         var position = e.GetPosition(surface);
+        if (TryBeginColumnResize(position))
+        {
+            e.Handled = true;
+            return;
+        }
         if (surface.Hit(position) is { Row: -1 } header && CanUserSortColumns && Columns[header.Column].SupportsSorting)
         {
             e.Handled = true;

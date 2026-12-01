@@ -238,6 +238,22 @@ internal static class Program
             await Paint(() => window.Width = 750);
             Equal(true, grid.Surface.ViewportWidth > 650);
             await Paint(() => grid.Columns[0].Width = 140);
+            await Paint(() => grid.ScrollToOffsets(75, 0));
+            Equal(0, grid.HitColumnResizeGrip(new Point(63, 10)));
+            Equal(0, grid.HitColumnResizeGrip(new Point(65, 10)));
+            Equal(-1, grid.HitColumnResizeGrip(new Point(56, 10)));
+            Equal(-1, grid.HitColumnResizeGrip(new Point(63, GridSurface.HeaderHeight)));
+            grid.CanUserResizeColumns = false;
+            Equal(-1, grid.HitColumnResizeGrip(new Point(63, 10)));
+            grid.CanUserResizeColumns = true;
+            var beforeWidthChange = items.Reads;
+            await Paint(() => grid.Columns[0].Width = 170);
+            Equal(0, grid.HitColumnResizeGrip(new Point(93, 10)));
+            Equal(grid.Surface.Bounds(-1, 1).Left, grid.Surface.Bounds(0, 1).Left);
+            Equal(grid.Surface.Bounds(-1, 1).Right, grid.Surface.Bounds(0, 1).Right);
+            Equal(visuals, Comparison.VisualCount(grid));
+            Equal(true, items.Reads - beforeWidthChange < 250);
+            await Paint(() => grid.Columns[0].Width = 140);
 
             var row = new Row("stable", "original");
             var replacement = new ObservableCollection<Row> { row };
@@ -464,6 +480,7 @@ internal static class Program
             await Paint(() =>
             {
                 grid.ScrollToOffsets(290, 2 * grid.RowHeight + 5);
+                grid.Columns[1].Width = 215;
                 grid.SelectedIndex = 4;
             });
             var retained = Capture(surface);

@@ -28,7 +28,7 @@ WPF の .NET 10 プロジェクトから `src/FastDataGrid/FastDataGrid.csproj` 
 </fast:FastDataGrid>
 ```
 
-画像列の値は WPF の `ImageSource` です。表示範囲のルート項目について `INotifyPropertyChanged` を監視します。列幅は DIP 単位で、実行時にも `Columns[i].Width` で変更できます。セルの座標からの特定には `HitTestCell`、インデックスを指定した表示には `ScrollIntoView` を使用できます。左右キーは横スクロール、上下と PageUp / PageDown、Home / End は行移動と選択に使います。
+画像列の値は WPF の `ImageSource` です。表示範囲のルート項目について `INotifyPropertyChanged` を監視します。列幅は DIP 単位で、ヘッダー右端のドラッグまたは `Columns[i].Width` で変更できます。ドラッグを無効にするには `CanUserResizeColumns="False"` を設定します。セルの座標からの特定には `HitTestCell`、インデックスを指定した表示には `ScrollIntoView` を使用できます。左右キーは横スクロール、上下と PageUp / PageDown、Home / End は行移動と選択に使います。
 
 ダークテーマには `GridPalette.SetPalette(grid, GridPalette.Dark)` と、継承可能な `Control.ForegroundProperty` に明るいブラシを設定します。Gallery は Per-Monitor V2 を宣言し、描画面は DPI 変更時にテキストキャッシュを更新します。文字の形成とフォールバックは WPF に委ねます。
 
@@ -57,7 +57,7 @@ Phase 1 の100万行・7列の比較では、最適化 DataGrid に対して初�
 - [バインディング](docs/binding.md) · [選択](docs/selection.md) · [UI Automation](docs/automation.md)
 - [Fast Explorer の調査と互換性](docs/compatibility.md) · [ロードマップ](docs/roadmap.md)
 
-行の単一・複数選択、`SelectedItem` / `SelectedIndex` バインディング、Ctrl・Shift・Ctrl+A に対応しています。テキスト列のヘッダーをクリックすると昇順・降順が切り替わり、選択とフォーカスは同じ項目に残ります。UI Automation は Grid、GridItem、Selection、SelectionItem、ItemContainer、VirtualizedItem に対応しています。列のドラッグリサイズ、セル選択、編集、セルテンプレート、列の自動生成、グループ化、可変行高は今後の範囲です。公開 API は標準 DataGrid の完全互換ではありません。NuGet 配布は準備段階です。
+行の単一・複数選択、`SelectedItem` / `SelectedIndex` バインディング、Ctrl・Shift・Ctrl+A に対応しています。テキスト列のヘッダーをクリックすると昇順・降順が切り替わり、選択とフォーカスは同じ項目に残ります。UI Automation は Grid、GridItem、Selection、SelectionItem、ItemContainer、VirtualizedItem に対応しています。セル選択、編集、セルテンプレート、列の自動生成、グループ化、可変行高は今後の範囲です。公開 API は標準 DataGrid の完全互換ではありません。NuGet 配布は準備段階です。
 
 [MIT License](LICENSE)
 

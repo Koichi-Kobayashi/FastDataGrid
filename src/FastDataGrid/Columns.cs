@@ -6,6 +6,7 @@ namespace FastDataGrid;
 
 public abstract class FastDataGridColumn : INotifyPropertyChanged
 {
+    internal const double MaximumWidth = 1_000_000;
     private string header = "";
     private string automationId = "";
     private double width = 160;
@@ -21,7 +22,7 @@ public abstract class FastDataGridColumn : INotifyPropertyChanged
         get => width;
         set
         {
-            if (!double.IsFinite(value) || value < 1 || value > 1_000_000)
+            if (!double.IsFinite(value) || value < 1 || value > MaximumWidth)
                 throw new ArgumentOutOfRangeException(nameof(value));
             if (width == value) return;
             width = value;
