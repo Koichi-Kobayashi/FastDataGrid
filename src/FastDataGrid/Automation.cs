@@ -2,11 +2,12 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
+using System.Windows.Controls;
 
 namespace FastDataGrid;
 
 internal sealed class FastDataGridAutomationPeer(FastDataGrid grid)
-    : FrameworkElementAutomationPeer(grid), IGridProvider
+    : FrameworkElementAutomationPeer(grid), IGridProvider, ISelectionProvider
 {
     private Dictionary<(int Row, int Column), GridPartPeer> parts = [];
     private long revision = -1;
@@ -17,9 +18,61 @@ internal sealed class FastDataGridAutomationPeer(FastDataGrid grid)
     protected override string GetClassNameCore() => nameof(FastDataGrid);
     protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.DataGrid;
     public override object? GetPattern(PatternInterface patternInterface) =>
-        patternInterface == PatternInterface.Grid ? this : base.GetPattern(patternInterface);
+        patternInterface is PatternInterface.Grid or PatternInterface.Selection ? this : base.GetPattern(patternInterface);
     int IGridProvider.RowCount => grid.RowCount;
     int IGridProvider.ColumnCount => grid.Columns.Count;
+    bool ISelectionProvider.CanSelectMultiple => grid.SelectionMode == DataGridSelectionMode.Extended;
+    bool ISelectionProvider.IsSelectionRequired => false;
+
+    IRawElementProviderSimple[] ISelectionProvider.GetSelection()
+    {
+        if (grid.SelectedRows.Count == 0) return [];
+        List<IRawElementProviderSimple>? providers = null;
+        var visible = grid.Surface.VisibleRows;
+        foreach (var range in grid.SelectedViewRanges(visible))
+        {
+            if (providers is null)
+            {
+                GetChildren();
+                providers = [];
+            }
+            for (var row = range.Start; row < range.End; row++)
+                if (ProviderFromPeer(Part(row, -1)) is { } provider) providers.Add(provider);
+        }
+        return providers?.ToArray() ?? [];
+    }
+
+    internal void NotifySelectionModeChanged(bool previouslyMultiple)
+    {
+        if (ListenerExists(AutomationEvents.PropertyChanged))
+            RaisePropertyChangedEvent(SelectionPatternIdentifiers.CanSelectMultipleProperty,
+                previouslyMultiple, ((ISelectionProvider)this).CanSelectMultiple);
+    }
+
+    internal void NotifySelectionChanged(int previousCount, int primaryRow, int changedRow, bool removed)
+    {
+        var invalidated = ListenerExists(AutomationEvents.SelectionPatternOnInvalidated);
+        var count = grid.SelectedRows.Count;
+        if (changedRow < 0 && count != 1)
+        {
+            if (invalidated) RaiseAutomationEvent(AutomationEvents.SelectionPatternOnInvalidated);
+            return;
+        }
+
+        var itemEvent = count == 1 ? AutomationEvents.SelectionItemPatternOnElementSelected :
+            removed ? AutomationEvents.SelectionItemPatternOnElementRemovedFromSelection :
+            AutomationEvents.SelectionItemPatternOnElementAddedToSelection;
+        var eventRow = count == 1 ? primaryRow : changedRow;
+        var visible = grid.Surface.VisibleRows;
+        var rowIsVisible = eventRow >= visible.Start && eventRow < visible.End;
+        if (rowIsVisible && ListenerExists(itemEvent))
+        {
+            GetChildren();
+            Part(eventRow, -1).RaiseAutomationEvent(itemEvent);
+        }
+        if (invalidated && (changedRow < 0 || !rowIsVisible || count == 1 && previousCount > 1))
+            RaiseAutomationEvent(AutomationEvents.SelectionPatternOnInvalidated);
+    }
 
     IRawElementProviderSimple IGridProvider.GetItem(int row, int column)
     {
@@ -68,7 +121,7 @@ internal sealed class FastDataGridAutomationPeer(FastDataGrid grid)
         if (parts.TryGetValue(key, out var peer)) return peer;
         peer = column >= 0 && row >= 0
             ? new GridCellPeer(this, row, column, revision)
-            : new GridPartPeer(this, row, column, revision);
+            : column < 0 ? new GridRowPeer(this, row, revision) : new GridPartPeer(this, row, column, revision);
         if ((row < 0 || row >= rows.Start && row < rows.End) &&
             (column < 0 || column >= columns.Start && column < columns.End))
             parts.Add(key, peer);
@@ -165,6 +218,47 @@ internal sealed class FastDataGridAutomationPeer(FastDataGrid grid)
         protected override AutomationPeer? GetLabeledByCore() => null;
         protected override AutomationOrientation GetOrientationCore() => AutomationOrientation.None;
         public override object? GetPattern(PatternInterface patternInterface) => null;
+    }
+
+    private sealed class GridRowPeer(FastDataGridAutomationPeer owner, int row, long revision)
+        : GridPartPeer(owner, row, -1, revision), ISelectionItemProvider
+    {
+        public override object? GetPattern(PatternInterface patternInterface) =>
+            patternInterface == PatternInterface.SelectionItem ? this : base.GetPattern(patternInterface);
+
+        bool ISelectionItemProvider.IsSelected
+        {
+            get { CheckAvailable(); return Grid.IsViewRowSelected(RowIndex); }
+        }
+
+        IRawElementProviderSimple ISelectionItemProvider.SelectionContainer
+        {
+            get { CheckAvailable(); return ProviderFromPeer(Owner); }
+        }
+
+        void ISelectionItemProvider.Select()
+        {
+            VerifySelectionOperation();
+            Grid.SelectFromAutomation(RowIndex);
+        }
+
+        void ISelectionItemProvider.AddToSelection()
+        {
+            VerifySelectionOperation();
+            Grid.AddToSelectionFromAutomation(RowIndex);
+        }
+
+        void ISelectionItemProvider.RemoveFromSelection()
+        {
+            VerifySelectionOperation();
+            Grid.RemoveFromSelectionFromAutomation(RowIndex);
+        }
+
+        private void VerifySelectionOperation()
+        {
+            CheckAvailable();
+            if (!Grid.IsEnabled) throw new ElementNotEnabledException();
+        }
     }
 
     private sealed class GridCellPeer(FastDataGridAutomationPeer owner, int row, int column, long revision)

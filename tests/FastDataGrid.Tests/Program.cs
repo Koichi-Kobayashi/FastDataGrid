@@ -7,6 +7,7 @@ using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
@@ -41,6 +42,7 @@ internal static class Program
                 RowSelectionRanges();
                 SelectionDataChanges();
                 await WindowTests();
+                await AutomationSelectionTests();
                 await SelectionPreviewTests();
                 await ScrollDrawingTests();
                 CollationOrdering();
@@ -266,6 +268,42 @@ internal static class Program
         finally { window.Close(); }
     }
 
+    private static async Task AutomationSelectionTests()
+    {
+        var items = new VirtualRows();
+        var grid = new FastDataGrid { ItemsSource = items, RowAutomationIdSelector = item => ((Row)item!).Id };
+        AutomationProperties.SetAutomationId(grid, "ProbeGrid");
+        grid.Columns.Add(new FastDataGridTextColumn { Width = 175, Binding = new Binding(nameof(Row.Name)) });
+        var window = new Window { Width = 480, Height = 340, Content = grid };
+        try
+        {
+            await Paint(window.Show);
+            await Paint(grid.SelectAll);
+            Equal(1_000_000, grid.SelectedItems.Count);
+            var reads = items.Reads;
+            var visuals = Comparison.VisualCount(grid);
+            await External(window, "selection");
+            Equal(true, items.Reads - reads < 1_000);
+            Equal(visuals, Comparison.VisualCount(grid));
+            Equal(2, grid.SelectedItems.Count);
+            Equal("999999", ((Row)grid.SelectedItems[1]!).Id);
+            Equal(999_999, grid.Surface.VisibleRows.End - 1);
+
+            await Paint(() =>
+            {
+                grid.SelectionMode = DataGridSelectionMode.Single;
+                grid.ScrollToOffsets(0, 0);
+            });
+            await External(window, "selection-single");
+            Equal(1, grid.SelectedItems.Count);
+            Equal(1, grid.SelectedIndex);
+            await Paint(() => grid.IsEnabled = false);
+            await External(window, "selection-disabled");
+            Equal(1, grid.SelectedIndex);
+        }
+        finally { window.Close(); }
+    }
+
     private static async Task SelectionPreviewTests()
     {
         var items = new ObservableCollection<string>(Enumerable.Repeat("髙橋 𠮷野 👩‍💻", 40));
@@ -485,7 +523,7 @@ internal static class Program
             Equal(2, grid.SelectedIndex);
             await External(window, "sorted");
             var staleRejected = false;
-            try { _ = staleRow.GetName(); }
+            try { ((ISelectionItemProvider)staleRow.GetPattern(PatternInterface.SelectionItem)).Select(); }
             catch (ElementNotAvailableException) { staleRejected = true; }
             Equal(true, staleRejected);
 
@@ -606,6 +644,12 @@ internal static class Program
     {
         var w = AutomationElement.FromHandle(new nint(handle));
         var grid = Find(w, "ProbeGrid") ?? throw new Exception("AutomationId ProbeGrid was not found.");
+        if (stage.StartsWith("selection", StringComparison.Ordinal))
+        {
+            RunSelectionClient(grid, stage);
+            Console.WriteLine($"PASS: {stage}, {checks} external UIA assertions");
+            return;
+        }
         if (stage == "sorted")
         {
             var sorted = (GridPattern)grid.GetCurrentPattern(GridPattern.Pattern);
@@ -615,12 +659,19 @@ internal static class Program
             Equal("2", first.Current.Name);
             Equal("row-key/a/column-key/score", second.Current.AutomationId);
             Equal(2, ((GridItemPattern)second.GetCurrentPattern(GridItemPattern.Pattern)).Current.Row);
+            var rowA = Find(grid, "row-key/a")!;
+            var rowB = Find(grid, "row-key/b")!;
+            var selection = (SelectionPattern)grid.GetCurrentPattern(SelectionPattern.Pattern);
+            Equal("row-key/a", selection.Current.GetSelection().Single().Current.AutomationId);
+            SelectionItem(rowB).Select();
+            Equal("row-key/b", selection.Current.GetSelection().Single().Current.AutomationId);
+            SelectionItem(rowA).Select();
             Console.WriteLine($"PASS: {stage}, {checks} external UIA assertions");
             return;
         }
         Equal(ControlType.DataGrid, grid.Current.ControlType);
         Equal("FastDataGrid external probe", grid.Current.Name);
-        Equal(false, grid.TryGetCurrentPattern(SelectionPattern.Pattern, out _));
+        Equal(true, grid.TryGetCurrentPattern(SelectionPattern.Pattern, out _));
         Equal(true, grid.Current.IsKeyboardFocusable);
         var pattern = (GridPattern)grid.GetCurrentPattern(GridPattern.Pattern);
         Equal(400, pattern.Current.ColumnCount);
@@ -638,6 +689,7 @@ internal static class Program
             Find(grid, $"column-key/c{col}")?.Current.Name);
         var cell = pattern.GetItem(row, col);
         Equal(cellId, cell.Current.AutomationId);
+        Equal(false, cell.TryGetCurrentPattern(SelectionItemPattern.Pattern, out _));
         var gridItem = (GridItemPattern)cell.GetCurrentPattern(GridItemPattern.Pattern);
         Equal(row, gridItem.Current.Row);
         Equal(col, gridItem.Current.Column);
@@ -653,6 +705,113 @@ internal static class Program
         }
         Console.WriteLine($"PASS: {stage}, {checks} external UIA assertions");
     }
+
+    private static void RunSelectionClient(AutomationElement grid, string stage)
+    {
+        var selection = (SelectionPattern)grid.GetCurrentPattern(SelectionPattern.Pattern);
+        var rows = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.DataItem);
+        var row0 = Find(grid, "row-key/0")!;
+        var row1 = Find(grid, "row-key/1")!;
+        var first = SelectionItem(row0);
+        var second = SelectionItem(row1);
+        Equal(false, selection.Current.IsSelectionRequired);
+        Equal(grid, first.Current.SelectionContainer);
+        if (stage == "selection-disabled")
+        {
+            Equal(false, row0.Current.IsEnabled);
+            var disabled = false;
+            try { first.Select(); }
+            catch (ElementNotEnabledException) { disabled = true; }
+            Equal(true, disabled);
+            return;
+        }
+        if (stage == "selection-single")
+        {
+            Equal(false, selection.Current.CanSelectMultiple);
+            first.Select();
+            first.AddToSelection();
+            var rejected = false;
+            try { second.AddToSelection(); }
+            catch (InvalidOperationException) { rejected = true; }
+            Equal(true, rejected);
+            Equal(true, first.Current.IsSelected);
+            Equal(false, second.Current.IsSelected);
+            first.RemoveFromSelection();
+            Equal(0, selection.Current.GetSelection().Length);
+            second.AddToSelection();
+            Equal(true, second.Current.IsSelected);
+            return;
+        }
+
+        Equal(true, selection.Current.CanSelectMultiple);
+        var viewportRows = grid.FindAll(TreeScope.Children, rows).Count;
+        Equal(true, viewportRows is > 2 and < 30);
+        var reportedRows = selection.Current.GetSelection().Length;
+        Equal(viewportRows, reportedRows);
+        Console.WriteLine($"GetSelection returned {reportedRows} visible rows of 1,000,000 selected rows.");
+        Equal(true, first.Current.IsSelected);
+
+        using var selected = new ManualResetEventSlim();
+        using var invalidated = new ManualResetEventSlim();
+        AutomationEventHandler onSelected = (_, _) => selected.Set();
+        AutomationEventHandler onInvalidated = (_, _) => invalidated.Set();
+        Automation.AddAutomationEventHandler(SelectionItemPattern.ElementSelectedEvent, row0, TreeScope.Element, onSelected);
+        Automation.AddAutomationEventHandler(SelectionPattern.InvalidatedEvent, grid, TreeScope.Element, onInvalidated);
+        try
+        {
+            first.Select();
+            Equal(true, selected.Wait(TimeSpan.FromSeconds(3)));
+            Equal(true, invalidated.Wait(TimeSpan.FromSeconds(3)));
+        }
+        finally
+        {
+            Automation.RemoveAutomationEventHandler(SelectionItemPattern.ElementSelectedEvent, row0, onSelected);
+            Automation.RemoveAutomationEventHandler(SelectionPattern.InvalidatedEvent, grid, onInvalidated);
+        }
+        Equal("row-key/0", selection.Current.GetSelection().Single().Current.AutomationId);
+
+        var third = SelectionItem(Find(grid, "row-key/2")!);
+        using var added = new ManualResetEventSlim();
+        using var removed = new ManualResetEventSlim();
+        AutomationEventHandler onAdded = (_, _) => added.Set();
+        AutomationEventHandler onRemoved = (_, _) => removed.Set();
+        Automation.AddAutomationEventHandler(SelectionItemPattern.ElementAddedToSelectionEvent, row1, TreeScope.Element, onAdded);
+        Automation.AddAutomationEventHandler(SelectionItemPattern.ElementRemovedFromSelectionEvent, row1, TreeScope.Element, onRemoved);
+        try
+        {
+            second.AddToSelection();
+            Equal(true, added.Wait(TimeSpan.FromSeconds(3)));
+            second.AddToSelection();
+            Equal(2, selection.Current.GetSelection().Length);
+            third.AddToSelection();
+            second.RemoveFromSelection();
+            Equal(true, removed.Wait(TimeSpan.FromSeconds(3)));
+            second.RemoveFromSelection();
+            Equal(2, selection.Current.GetSelection().Length);
+            third.RemoveFromSelection();
+        }
+        finally
+        {
+            Automation.RemoveAutomationEventHandler(SelectionItemPattern.ElementAddedToSelectionEvent, row1, onAdded);
+            Automation.RemoveAutomationEventHandler(SelectionItemPattern.ElementRemovedFromSelectionEvent, row1, onRemoved);
+        }
+        Equal(false, second.Current.IsSelected);
+        Equal(1, selection.Current.GetSelection().Length);
+
+        var cells = (GridPattern)grid.GetCurrentPattern(GridPattern.Pattern);
+        var farCell = cells.GetItem(999_999, 0);
+        var farRow = TreeWalker.RawViewWalker.GetParent(farCell);
+        Equal("row-key/999999", farRow.Current.AutomationId);
+        Equal(true, row0.Current.IsOffscreen);
+        Equal(true, first.Current.IsSelected);
+        Equal(0, selection.Current.GetSelection().Length);
+        SelectionItem(farRow).AddToSelection();
+        Equal("row-key/999999", selection.Current.GetSelection().Single().Current.AutomationId);
+        Equal(true, first.Current.IsSelected);
+    }
+
+    private static SelectionItemPattern SelectionItem(AutomationElement row) =>
+        (SelectionItemPattern)row.GetCurrentPattern(SelectionItemPattern.Pattern);
 
     private static int TestGallery(string executable)
     {

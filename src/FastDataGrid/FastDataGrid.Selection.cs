@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Specialized;
 using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Input;
 
@@ -49,7 +50,8 @@ public sealed partial class FastDataGrid
 
     public static readonly DependencyProperty SelectionModeProperty = DependencyProperty.Register(
         nameof(SelectionMode), typeof(DataGridSelectionMode), typeof(FastDataGrid),
-        new FrameworkPropertyMetadata(DataGridSelectionMode.Extended, (sender, _) => ((FastDataGrid)sender).UpdateMode()),
+        new FrameworkPropertyMetadata(DataGridSelectionMode.Extended, (sender, e) =>
+            ((FastDataGrid)sender).UpdateMode((DataGridSelectionMode)e.OldValue)),
         value => (DataGridSelectionMode)value is DataGridSelectionMode.Single or DataGridSelectionMode.Extended);
 
     public static readonly RoutedEvent SelectionChangedEvent = EventManager.RegisterRoutedEvent(
@@ -74,6 +76,7 @@ public sealed partial class FastDataGrid
 
     internal RowSelection SelectedRows => selection;
     internal int FocusedRow => IsKeyboardFocused ? ViewIndex(currentIndex) : -1;
+    internal bool IsViewRowSelected(int row) => selection.Contains(SourceIndex(row));
 
     public void SelectAll()
     {
@@ -101,7 +104,8 @@ public sealed partial class FastDataGrid
         var previousCount = selection.Count;
         currentIndex = anchorIndex = index;
         var changed = selection.Replace(index < 0 ? default : new(index, index + 1));
-        PublishSelection(previousCount, changed, index);
+        PublishSelection(previousCount, changed, index, index >= 0 ? index : previousCount == 1 ? primaryIndex : -1,
+            removed: index < 0);
     }
 
     private void SelectIndexFromProperty(int index)
@@ -143,16 +147,20 @@ public sealed partial class FastDataGrid
         return equalIndex;
     }
 
-    private void UpdateMode()
+    private void UpdateMode(DataGridSelectionMode previousMode)
     {
         if (SelectionMode == DataGridSelectionMode.Single && selection.Count > 1) SelectOnly(primaryIndex);
+        if (UIElementAutomationPeer.FromElement(this) is FastDataGridAutomationPeer peer)
+            peer.NotifySelectionModeChanged(previousMode == DataGridSelectionMode.Extended);
     }
 
-    private void PublishSelection(int previousCount, bool changed, int preferredIndex)
+    private void PublishSelection(int previousCount, bool changed, int preferredIndex, int changedSource = -1, bool removed = false)
     {
         primaryIndex = selection.Contains(preferredIndex) ? preferredIndex :
             rowOrder is null || selection.Count == 0 ? selection.First : SelectedSourcesInViewOrder().First();
         if (changed) selectionVersion++;
+        var revision = Revision;
+        var version = selectionVersion;
         surface.SelectionAppearanceChanged();
         updatingSelectionProperties = true;
         try
@@ -161,7 +169,13 @@ public sealed partial class FastDataGrid
             SetCurrentValue(SelectedItemProperty, primaryIndex < 0 ? null : items[primaryIndex]);
         }
         finally { updatingSelectionProperties = false; }
-        if (changed) RaiseEvent(new FastDataGridSelectionChangedEventArgs(previousCount, selection.Count));
+        if (changed)
+        {
+            if (Revision == revision && selectionVersion == version &&
+                UIElementAutomationPeer.FromElement(this) is FastDataGridAutomationPeer peer)
+                peer.NotifySelectionChanged(previousCount, ViewIndex(primaryIndex), ViewIndex(changedSource), removed);
+            RaiseEvent(new FastDataGridSelectionChangedEventArgs(previousCount, selection.Count));
+        }
     }
 
     private void ResetSelectionForSource()
@@ -237,6 +251,7 @@ public sealed partial class FastDataGrid
         var shift = extend && modifiers.HasFlag(ModifierKeys.Shift);
         var control = extend && modifiers.HasFlag(ModifierKeys.Control);
         bool changed;
+        var removed = false;
         if (shift)
         {
             if (anchorIndex < 0) anchorIndex = previousCurrent >= 0 ? previousCurrent : source;
@@ -251,7 +266,8 @@ public sealed partial class FastDataGrid
             anchorIndex = source;
             if (control)
             {
-                selection.Toggle(source);
+                removed = selection.Remove(source);
+                if (!removed) selection.Add(new(source, source + 1));
                 changed = true;
             }
             else
@@ -259,7 +275,28 @@ public sealed partial class FastDataGrid
                 changed = selection.Replace(new(source, source + 1));
             }
         }
-        PublishSelection(previousCount, changed, source);
+        PublishSelection(previousCount, changed, source, shift ? -1 : source, removed);
+    }
+
+    internal void SelectFromAutomation(int row) => SelectOnly(SourceIndex(row));
+
+    internal void AddToSelectionFromAutomation(int row)
+    {
+        var source = SourceIndex(row);
+        if (selection.Contains(source)) return;
+        var previous = selection.Count;
+        if (SelectionMode == DataGridSelectionMode.Single && previous > 0)
+            throw new InvalidOperationException("Another row is already selected in Single selection mode.");
+        if (currentIndex < 0) currentIndex = anchorIndex = source;
+        if (selection.Add(new(source, source + 1)))
+            PublishSelection(previous, true, primaryIndex >= 0 ? primaryIndex : source, source);
+    }
+
+    internal void RemoveFromSelectionFromAutomation(int row)
+    {
+        var source = SourceIndex(row);
+        var previous = selection.Count;
+        if (selection.Remove(source)) PublishSelection(previous, true, primaryIndex, source, removed: true);
     }
 
     internal bool HandleSelectionKey(Key key, ModifierKeys modifiers)

@@ -27,6 +27,7 @@ internal sealed class RowSelection
 
     internal IEnumerable<IndexRange> Intersect(IndexRange viewport)
     {
+        if (viewport.Start >= viewport.End) yield break;
         for (var i = FirstRangeAfter(viewport.Start); i < ranges.Count; i++)
         {
             var range = ranges[i];
@@ -67,17 +68,20 @@ internal sealed class RowSelection
 
     internal void Toggle(int row)
     {
+        if (!Remove(row)) Add(new(row, row + 1));
+    }
+
+    internal bool Remove(int row)
+    {
         var index = FirstRangeAfter(row);
         if (index == ranges.Count || ranges[index].Start > row)
-        {
-            Add(new(row, row + 1));
-            return;
-        }
+            return false;
         var range = ranges[index];
         ranges.RemoveAt(index);
         if (row + 1 < range.End) ranges.Insert(index, new(row + 1, range.End));
         if (range.Start < row) ranges.Insert(index, new(range.Start, row));
         Count--;
+        return true;
     }
 
     internal bool ApplyMappedRanges(List<IndexRange> mapped, bool union)
