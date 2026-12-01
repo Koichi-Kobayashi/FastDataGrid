@@ -133,7 +133,7 @@ internal static class Program
             var allocatedBefore = GC.GetTotalAllocatedBytes(true);
             var collections = Enumerable.Range(0, 3).Select(GC.CollectionCount).ToArray();
             var start = Stopwatch.GetTimestamp();
-            var adapter = Comparison.Create(kind, 28, columns, fastFactory: () => new FastDataGrid { LayeredDrawing = kind == GridKind.Layered });
+            var adapter = Comparison.Create(kind, 28, columns, fastFactory: () => CreateFastGrid(kind));
             metrics["CreateMs"] = Ms(start);
             w.Content = adapter.Element;
             var firstFrame = Comparison.NextFrame();
@@ -174,15 +174,19 @@ internal static class Program
             var intervals = new List<double>(frames);
             var response = new List<double>(frames);
             var completion = new List<double>(frames);
+            var scrollAllocated = GC.GetAllocatedBytesForCurrentThread();
             var cpuStart = process.TotalProcessorTime;
             var scrollStart = Stopwatch.GetTimestamp();
             var previousFrame = await Comparison.NextFrame();
+            Func<bool>? renderedRequestedOffset = adapter.Element is FastDataGrid fast
+                ? () => fast.Surface.IsScrollDrawingCurrent
+                : null;
             for (var frame = 0; frame < frames; frame++)
             {
-                var next = Comparison.NextFrame();
                 var timestamp = Stopwatch.GetTimestamp();
                 var top = items.Length > 30 ? Math.Min(items.Length - 28, frame * 3d) * 28 : 0;
                 adapter.Scroll(frame / 12 % 2 == 0 ? 0 : 130, top);
+                var next = Comparison.NextFrame(renderedRequestedOffset);
                 var checkpoint = w.Dispatcher.InvokeAsync(() => Ms(timestamp), DispatcherPriority.Input);
                 var rendered = await next;
                 completion.Add(Ms(timestamp));
@@ -192,7 +196,12 @@ internal static class Program
                 response.Add(await checkpoint);
             }
             var scrollMs = Ms(scrollStart);
-            metrics["ScrollCpuPercentOfOneCore"] = 100 * (process.TotalProcessorTime - cpuStart).TotalMilliseconds / scrollMs;
+            var scrollCpuMs = (process.TotalProcessorTime - cpuStart).TotalMilliseconds;
+            metrics["ScrollUiAllocatedBytesPerRequest"] = (GC.GetAllocatedBytesForCurrentThread() - scrollAllocated) / (double)frames;
+            metrics["ScrollCpuMsPerRequest"] = scrollCpuMs / frames;
+            metrics["ScrollCpuPercentOfOneCore"] = 100 * scrollCpuMs / scrollMs;
+            metrics["ScrollIntervalsAbove16_67Ms"] = intervals.Count(value => value > 1000d / 60);
+            metrics["ScrollIntervalsAbove33_33Ms"] = intervals.Count(value => value > 2000d / 60);
             metrics["ScrollRequestToCallbackMs"] = Statistics.From(completion).Median;
             metrics["MaxInputQueueDelayMs"] = response.Max();
             process.Refresh();
@@ -213,7 +222,7 @@ internal static class Program
                 uiaQueries = int.Parse(File.ReadAllText(clientResult));
             }
             var fresh = Comparison.Create(kind, 28, columns,
-                fastFactory: () => new FastDataGrid { LayeredDrawing = kind == GridKind.Layered });
+                fastFactory: () => CreateFastGrid(kind));
             var emptyFrame = Comparison.NextFrame();
             w.Content = fresh.Element;
             await emptyFrame;
@@ -239,6 +248,13 @@ internal static class Program
             }
             w.Close();
         }
+    }
+
+    private static FastDataGrid CreateFastGrid(GridKind kind)
+    {
+        var grid = new FastDataGrid { LayeredDrawing = kind == GridKind.Layered };
+        grid.Surface.RetainScrollDrawing = kind != GridKind.LegacyScroll;
+        return grid;
     }
 
     private static int RunClient(long handle, string stop, string result)

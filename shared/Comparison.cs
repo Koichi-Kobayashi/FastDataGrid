@@ -10,7 +10,7 @@ using FastDataGrid;
 
 namespace FastDataGrid.Demo;
 
-internal enum GridKind { Standard, Optimized, ListView, Fast, Layered }
+internal enum GridKind { Standard, Optimized, ListView, Fast, Layered, LegacyScroll }
 
 internal sealed record SampleRow(int Id, string Name, string Modified, string Kind, string Size, string Attributes, string Path)
 {
@@ -72,7 +72,7 @@ internal static class Comparison
     {
         var palette = dark ? GridPalette.Dark : GridPalette.Light;
         var text = dark ? Brushes.GhostWhite : Brushes.Black;
-        if (kind is GridKind.Fast or GridKind.Layered)
+        if (kind is GridKind.Fast or GridKind.Layered or GridKind.LegacyScroll)
         {
             var grid = fastFactory?.Invoke() ?? new global::FastDataGrid.FastDataGrid();
             grid.RowHeight = rowHeight;
@@ -225,13 +225,18 @@ internal static class Comparison
         return count;
     }
 
-    internal static Task<TimeSpan> NextFrame()
+    internal static Task<TimeSpan> NextFrame(Func<bool>? ready = null)
     {
         var source = new TaskCompletionSource<TimeSpan>(TaskCreationOptions.RunContinuationsAsynchronously);
         EventHandler? render = null;
         var timeout = new DispatcherTimer { Interval = TimeSpan.FromSeconds(6) };
         void Cleanup() { CompositionTarget.Rendering -= render; timeout.Stop(); }
-        render = (_, e) => { Cleanup(); source.TrySetResult(((RenderingEventArgs)e).RenderingTime); };
+        render = (_, e) =>
+        {
+            if (ready is not null && !ready()) return;
+            Cleanup();
+            source.TrySetResult(((RenderingEventArgs)e).RenderingTime);
+        };
         timeout.Tick += (_, _) => { Cleanup(); source.TrySetException(new TimeoutException("WPF rendering callback was not delivered.")); };
         timeout.Start();
         CompositionTarget.Rendering += render;

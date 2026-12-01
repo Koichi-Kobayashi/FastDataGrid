@@ -22,6 +22,8 @@ dotnet run -c Release --no-build --project benchmarks/FastDataGrid.Benchmarks --
 | WarmRenderMs | ウォーム試行を合わせた CompositionTarget.Rendering の時刻間隔 |
 | MaxInputQueueDelayMs | スクロールを要求し、Input 優先度のチェックポイントが実行されるまでの試行内の最大値 |
 | ScrollCpuPercentOfOneCore | スクロール区間のプロセス全体の CPU 時間を論理コア1個相当で換算。複数スレッドでは100%を超える |
+| ScrollCpuMsPerRequest / ScrollUiAllocatedBytesPerRequest | スクロール区間のプロセスCPU時間 / UIスレッド割り当てをスクロール要求数で割った値。計測ループの割り当ても含む |
+| ScrollIntervalsAbove16_67Ms / ScrollIntervalsAbove33_33Ms | 60 Hz換算の1フレーム / 2フレーム分を超えた描画間隔の数 |
 | Visuals | コントロール配下の実体化 Visual 数 |
 | PrivateDeltaBytes / RetainedManagedDeltaBytes | 初期状態からスクロール終了までの Private Bytes / フル GC 後の管理ヒープの差。データ配列は計測開始前に保持済み |
 | AllocationBytes / Gen0〜Gen2Collections | 同区間のプロセス全体の管理割り当て / GC 回数 |
@@ -32,7 +34,7 @@ UIA ありのシナリオは、別プロセスが GridPattern でセルを1つ�
 
 単一行選択、1万行の範囲選択、100万行の全件選択は、[選択のベンチマーク](selection.md) にまとめています。ソートと編集は実装後に計測します。比較対象のフル機能を再現したデータ、シェル I/O、連続のファイル監視通知、長時間のスクロール、物理120 Hz表示やモニター間の DPI 変更は別の試験です。
 
-## 実測結果
+## Phase 1 の実測結果
 
 Windows 10.0.28000、.NET Desktop 10.0.15、16論理プロセッサ、96 DPI、WPF Tier 2 で計測しました。時間・メモリ値はウォーム3試行の中央値です。描画間隔の p95 は3試行のスクロールフレームを合わせた値です。UIA クライアントなし、7列です。
 
@@ -78,3 +80,23 @@ OnRender は最適化 DataGrid に対して管理割り当てを約71%削減し�
 ### 外部 UIA クライアントの有無
 
 100万行の OnRender では、外部クライアントのポーリング完了回数はウォーム3試行で各4、4、4回でした。接続前後で、スクロールの描画間隔 p95 は19.9 → 19.0 ms、最大入力キュー遅延の中央値は21.6 → 23.3 ms、管理割り当ては8.4 → 9.3 MiBでした。支援技術でのイベント購読や全可視セルの継続的な列挙は別途評価します。
+## スクロール描画を保持した場合の比較
+
+```powershell
+dotnet run -c Release --no-build --project benchmarks/FastDataGrid.Benchmarks -- artifacts/scroll-stability.json 1000000 3 800 7 LegacyScroll,Fast
+```
+
+100万行・7列、96 DPI。同じ Release ビルドで、縦に3行ずつ進み、12操作ごとに水平位置を切り替えます。800要求をウォーム3試行行いました。`LegacyScroll` は旧方式の本文再描画、`Fast` は可視行の描画の再利用、位置だけの更新、文字の組版とキャッシュの改善を有効にした経路です。要求した位置が描画内容に反映された WPF Rendering コールバックを採取します。
+
+| 指標 | 旧方式 | 改善後 |
+| --- | ---: | ---: |
+| 描画間隔 中央値 | 6.23 ms | 4.63 ms |
+| 描画間隔 p95 | 13.54 ms | 7.53 ms |
+| 描画間隔 p99 | 19.30 ms | 13.98 ms |
+| 描画間隔 最大 | 38.15 ms | 29.38 ms |
+| 16.7 ms超 | 49 / 2,400 | 15 / 2,400 |
+| 33.3 ms超 | 2 / 2,400 | 0 / 2,400 |
+| プロセスCPU時間 / 要求 | 16.11 ms | 12.25 ms |
+| UIスレッド割り当て / 要求 | 186,038 B | 136,249 B |
+
+Visual 数は両方43件でした。フルGC後の管理ヒープ増分は3.83 MiBから14.41 MiBでした。この値は計測区間で保持された文字描画や WPF のキャッシュも含み、旧方式で文字キャッシュが直前に一括消去されたかどうかにも左右されます。改善後の文字キャッシュは最大4,096件、行の描画の保持はビューポートの範囲です。描画間隔は WPF 内の計測値です。物理画面での60 FPS維持は未検証です。

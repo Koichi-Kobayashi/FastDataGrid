@@ -42,6 +42,7 @@ internal static class Program
                 SelectionDataChanges();
                 await WindowTests();
                 await SelectionPreviewTests();
+                await ScrollDrawingTests();
                 await Lifecycle();
                 Console.WriteLine($"PASS: {checks} assertions in STA host, plus external UIA assertions.");
                 app.Shutdown(0);
@@ -336,6 +337,65 @@ internal static class Program
             await Paint(() => viewModel.Index = 4);
             Equal(4, grid.SelectedIndex);
             Equal(1, grid.SelectedItems.Count);
+        }
+        finally { window.Close(); }
+    }
+
+    private static async Task ScrollDrawingTests()
+    {
+        var items = new ObservableCollection<Row>(Enumerable.Range(0, 40)
+            .Select(i => new Row(i.ToString(), $"髙橋・𠮷野 {i} 👩‍💻 العربية")));
+        var grid = new FastDataGrid { ItemsSource = items };
+        var reads = 0;
+        for (var i = 0; i < 3; i++)
+            grid.Columns.Add(new FastDataGridTextColumn
+            {
+                Header = $"Column {i}", Width = 260,
+                ValueSelector = item => { reads++; return ((Row)item!).Name; }
+            });
+        var window = new Window { Width = 460, Height = 280, Content = grid };
+        var surface = grid.Surface;
+        try
+        {
+            await Paint(window.Show);
+            var previousRows = surface.VisibleRows;
+            var columns = surface.VisibleColumns;
+            var visualCount = Comparison.VisualCount(grid);
+            reads = 0;
+            await Paint(() => grid.ScrollToOffsets(12, 0));
+            Equal(previousRows, surface.VisibleRows);
+            Equal(columns, surface.VisibleColumns);
+            Equal(0, reads);
+
+            await Paint(() => grid.ScrollToOffsets(12, 2 * grid.RowHeight));
+            Equal(2, surface.VisibleRows.Start);
+            Equal(2 * (columns.End - columns.Start), reads);
+            Equal(visualCount, Comparison.VisualCount(grid));
+            var image = Capture(surface);
+            await Paint(() => items[3].Name = "Updated visible row");
+            Equal(false, image.SequenceEqual(Capture(surface)));
+
+            await Paint(() =>
+            {
+                grid.ScrollToOffsets(290, 2 * grid.RowHeight + 5);
+                grid.SelectedIndex = 4;
+            });
+            var retained = Capture(surface);
+            Equal(new FastDataGridHit(2, 1), grid.HitTestCell(new Point(30, GridSurface.HeaderHeight)));
+            await Paint(() => surface.RetainScrollDrawing = false);
+            Equal(true, retained.SequenceEqual(Capture(surface)));
+            await Paint(() =>
+            {
+                surface.RetainScrollDrawing = true;
+                grid.ScrollToOffsets(0, 0);
+                grid.ScrollToOffsets(290, 4 * grid.RowHeight);
+                grid.ScrollIntoView(items.Count - 1, 2);
+                Equal(false, surface.IsScrollDrawingCurrent);
+            });
+            Equal(true, surface.IsScrollDrawingCurrent);
+            Equal(items.Count, surface.VisibleRows.End);
+            Equal(3, surface.VisibleColumns.End);
+            Equal(4, grid.SelectedIndex);
         }
         finally { window.Close(); }
     }
