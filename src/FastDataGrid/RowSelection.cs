@@ -80,6 +80,34 @@ internal sealed class RowSelection
         Count--;
     }
 
+    internal bool ApplyMappedRanges(List<IndexRange> mapped, bool union)
+    {
+        if (union && ranges.Count != 0)
+        {
+            var merged = new List<IndexRange>();
+            var original = 0;
+            var added = 0;
+            while (original < ranges.Count || added < mapped.Count)
+            {
+                var range = added == mapped.Count || original < ranges.Count && ranges[original].Start <= mapped[added].Start
+                    ? ranges[original++] : mapped[added++];
+                AppendRange(merged, range);
+            }
+            mapped = merged;
+        }
+        if (ranges.SequenceEqual(mapped)) return false;
+        SetRanges(mapped);
+        return true;
+    }
+
+    private static void AppendRange(List<IndexRange> ranges, IndexRange range)
+    {
+        if (ranges.Count != 0 && ranges[^1].End >= range.Start)
+            ranges[^1] = new(ranges[^1].Start, Math.Max(ranges[^1].End, range.End));
+        else
+            ranges.Add(range);
+    }
+
     // Remap surviving source slots. Newly inserted and replacement slots start unselected.
     internal void Splice(int start, int removed, int inserted, int oldCount)
     {
@@ -113,13 +141,7 @@ internal sealed class RowSelection
     {
         if (start == end) return;
         foreach (var range in Intersect(new(start, end)))
-        {
-            var mapped = new IndexRange(range.Start + shift, range.End + shift);
-            if (next.Count != 0 && next[^1].End == mapped.Start)
-                next[^1] = new(next[^1].Start, mapped.End);
-            else
-                next.Add(mapped);
-        }
+            AppendRange(next, new(range.Start + shift, range.End + shift));
     }
 
     private void SetRanges(List<IndexRange> next)

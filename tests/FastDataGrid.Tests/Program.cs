@@ -43,6 +43,8 @@ internal static class Program
                 await WindowTests();
                 await SelectionPreviewTests();
                 await ScrollDrawingTests();
+                CollationOrdering();
+                await SortingTests();
                 await Lifecycle();
                 Console.WriteLine($"PASS: {checks} assertions in STA host, plus external UIA assertions.");
                 app.Shutdown(0);
@@ -400,6 +402,161 @@ internal static class Program
         finally { window.Close(); }
     }
 
+    private static void CollationOrdering()
+    {
+        string?[] names = [null, "", "a", "A", "a-b", "ab", "a\0b", "café", "cafe\u0301", "é", "e\u0301",
+            "か", "カ", "ｶ", "が", "ハ", "パ", "髙橋", "高橋", "山﨑", "𠮷野", "辻󠄀", "不︀",
+            "العربية", "👩‍💻", "一", "アン", "ｆｉｌｅ２", "file10", "file2", "ä", "å", "Ö", "z"];
+        var random = new Random(21);
+        var keys = Enumerable.Range(0, 8192).Select(_ => (object?)names[random.Next(names.Length)]).ToArray();
+        foreach (var language in new[] { "ja-JP", "en-US", "sv-SE", "" })
+        {
+            var comparison = System.Globalization.CultureInfo.GetCultureInfo(language).CompareInfo;
+            foreach (var direction in new[] { ListSortDirection.Ascending, ListSortDirection.Descending })
+            {
+                var baseline = RowOrder.Build(keys, comparison, direction, default, useCollationKeys: false);
+                var optimized = RowOrder.Build(keys, comparison, direction, default);
+                Equal(true, optimized.CollationKeyBytes > 0);
+                Equal(true, Enumerable.Range(0, keys.Length).All(i => baseline.SourceAt(i) == optimized.SourceAt(i)));
+                Equal(true, Enumerable.Range(0, keys.Length).All(i => optimized.ViewOf(optimized.SourceAt(i)) == i));
+            }
+        }
+
+        var japanese = System.Globalization.CultureInfo.GetCultureInfo("ja-JP").CompareInfo;
+        keys[^1] = 10;
+        keys[^2] = 2;
+        var mixed = RowOrder.Build(keys, japanese, ListSortDirection.Ascending, default);
+        Equal(0, mixed.CollationKeyBytes);
+        Equal(true, mixed.ViewOf(keys.Length - 2) < mixed.ViewOf(keys.Length - 1));
+        keys[^1] = new string('a', 65_537);
+        keys[^2] = "a";
+        var longString = RowOrder.Build(keys, japanese, ListSortDirection.Ascending, default);
+        Equal(0, longString.CollationKeyBytes);
+        Equal(true, longString.ViewOf(keys.Length - 2) < longString.ViewOf(keys.Length - 1));
+
+        var multipleBlocks = Enumerable.Range(0, 65_537)
+            .Select(i => (object?)names[(i * 11) % names.Length]).ToArray();
+        var reference = RowOrder.Build(multipleBlocks, japanese, ListSortDirection.Descending, default, useCollationKeys: false);
+        var parallel = RowOrder.Build(multipleBlocks, japanese, ListSortDirection.Descending, default);
+        Equal(true, parallel.CollationKeyBytes > 0);
+        Equal(true, Enumerable.Range(0, multipleBlocks.Length).All(i => reference.SourceAt(i) == parallel.SourceAt(i)));
+    }
+
+    private static async Task SortingTests()
+    {
+        var a = new SortableRow("a", 10);
+        var b = new SortableRow("b", 2);
+        var c = new SortableRow("c", 10);
+        var d = new SortableRow("d", null);
+        var items = new ObservableCollection<SortableRow> { a, b, c, d };
+        var grid = new FastDataGrid { ItemsSource = items, RowAutomationIdSelector = item => ((SortableRow?)item)?.Id };
+        AutomationProperties.SetAutomationId(grid, "ProbeGrid");
+        var column = new FastDataGridTextColumn
+        {
+            Header = "Score", AutomationId = "score", Width = 150,
+            Binding = new Binding(nameof(SortableRow.Score)) { StringFormat = "0" }
+        };
+        grid.Columns.Add(column);
+        var image = new FastDataGridImageColumn { Header = "Icon", Width = 70 };
+        grid.Columns.Add(image);
+        var window = new Window { Width = 500, Height = 340, Content = grid };
+        try
+        {
+            await Paint(window.Show);
+            grid.SelectedItem = a;
+            grid.SelectRowByInput(2, ModifierKeys.Control);
+            var changes = 0;
+            grid.SelectionChanged += (_, _) => changes++;
+            Equal(new FastDataGridHit(-1, 0), grid.HitTestCell(new Point(20, 10)));
+            var rootPeer = UIElementAutomationPeer.CreatePeerForElement(grid);
+            var staleRow = rootPeer.GetChildren().Single(peer => peer.GetAutomationId() == "row-key/a");
+            Equal(true, await grid.SortHeaderAsync(0));
+            Equal(ListSortDirection.Ascending, grid.SortDirection);
+            Equal(true, new[] { d, b, a, c }.SequenceEqual(Enumerable.Range(0, grid.RowCount).Select(i => (SortableRow)grid.Row(i)!)));
+            Equal(true, items.SequenceEqual(new[] { a, b, c, d }));
+            Equal(c, grid.SelectedItem);
+            Equal(3, grid.SelectedIndex);
+            Equal(true, grid.SelectedItems.SequenceEqual(new[] { a, c }));
+            Equal(0, changes);
+            Equal(true, grid.SelectedViewRanges(new(0, 4)).SequenceEqual(new[] { new IndexRange(2, 4) }));
+            Equal(true, grid.HandleSelectionKey(Key.Up, ModifierKeys.Control));
+            Equal(true, grid.HandleSelectionKey(Key.Space, ModifierKeys.None));
+            Equal(a, grid.SelectedItem);
+            Equal(2, grid.SelectedIndex);
+            await External(window, "sorted");
+            var staleRejected = false;
+            try { _ = staleRow.GetName(); }
+            catch (ElementNotAvailableException) { staleRejected = true; }
+            Equal(true, staleRejected);
+
+            Equal(true, await grid.SortHeaderAsync(0));
+            Equal(ListSortDirection.Descending, grid.SortDirection);
+            Equal(a, grid.Row(0));
+            Equal(c, grid.Row(1));
+            Equal(a, grid.SelectedItem);
+            Equal(0, grid.SelectedIndex);
+            grid.SelectRowByInput(2, ModifierKeys.Shift);
+            Equal(true, grid.SelectedItems.SequenceEqual(new[] { a, c, b }));
+            Equal(b, grid.SelectedItems[2]);
+            grid.SelectRowByInput(3, ModifierKeys.Control | ModifierKeys.Shift);
+            Equal(4, grid.SelectedItems.Count);
+            grid.SelectedIndex = 1;
+            Equal(c, grid.SelectedItem);
+            grid.SelectAll();
+            Equal(true, grid.SelectedItems.SequenceEqual(new[] { a, c, b, d }));
+            grid.ClearSort();
+            Equal(null, grid.SortColumn);
+            Equal(true, grid.SelectedItems.SequenceEqual(items));
+
+            var older = grid.SortAsync(column, ListSortDirection.Ascending);
+            var newer = grid.SortAsync(column, ListSortDirection.Descending);
+            Equal(false, await older);
+            Equal(true, await newer);
+            Equal(false, grid.IsSorting);
+            grid.SelectedItem = b;
+            items.Insert(0, new SortableRow("e", -1));
+            Equal(null, grid.SortDirection);
+            Equal(b, grid.SelectedItem);
+            Equal(2, grid.SelectedIndex);
+            var changingSource = grid.SortAsync(column, ListSortDirection.Ascending);
+            grid.ItemsSource = new[] { c, a, b };
+            Equal(false, await changingSource);
+            Equal(null, grid.SortColumn);
+            Equal(c, grid.Row(0));
+
+            grid.CanUserSortColumns = false;
+            Equal(false, await grid.SortHeaderAsync(0));
+            grid.CanUserSortColumns = true;
+            Equal(false, await grid.SortHeaderAsync(1));
+            var selector = new FastDataGridTextColumn();
+            grid.Columns.Add(selector);
+            selector.SortKeySelector = _ => throw new InvalidOperationException("Test selector failed.");
+            var failed = false;
+            grid.SortFailed += (_, e) => failed = ReferenceEquals(selector, e.Column) && e.Error.Message == "Test selector failed.";
+            Equal(false, await grid.SortHeaderAsync(2));
+            Equal(true, failed);
+            Equal(false, grid.IsSorting);
+
+            using var cancel = new CancellationTokenSource();
+            selector.SortKeySelector = item =>
+            {
+                grid.VerifyAccess();
+                cancel.Cancel();
+                return ((SortableRow)item!).Score;
+            };
+            Equal(false, await grid.SortAsync(selector, ListSortDirection.Ascending, cancel.Token));
+            Equal(null, grid.SortColumn);
+            selector.SortKeySelector = item => ((SortableRow)item!).Score;
+            var pending = grid.SortAsync(selector, ListSortDirection.Ascending);
+            grid.Columns.Remove(selector);
+            Equal(false, await pending);
+            Equal(null, grid.SortColumn);
+        }
+        finally { window.Close(); }
+    }
+
+    private sealed record SortableRow(string Id, int? Score);
+
     private static async Task Lifecycle()
     {
         var retainedSource = new ObservableCollection<Row> { new("live", "live") };
@@ -449,6 +606,18 @@ internal static class Program
     {
         var w = AutomationElement.FromHandle(new nint(handle));
         var grid = Find(w, "ProbeGrid") ?? throw new Exception("AutomationId ProbeGrid was not found.");
+        if (stage == "sorted")
+        {
+            var sorted = (GridPattern)grid.GetCurrentPattern(GridPattern.Pattern);
+            var first = sorted.GetItem(1, 0);
+            var second = sorted.GetItem(2, 0);
+            Equal("row-key/b/column-key/score", first.Current.AutomationId);
+            Equal("2", first.Current.Name);
+            Equal("row-key/a/column-key/score", second.Current.AutomationId);
+            Equal(2, ((GridItemPattern)second.GetCurrentPattern(GridItemPattern.Pattern)).Current.Row);
+            Console.WriteLine($"PASS: {stage}, {checks} external UIA assertions");
+            return;
+        }
         Equal(ControlType.DataGrid, grid.Current.ControlType);
         Equal("FastDataGrid external probe", grid.Current.Name);
         Equal(false, grid.TryGetCurrentPattern(SelectionPattern.Pattern, out _));

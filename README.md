@@ -1,6 +1,6 @@
 # FastDataGrid
 
-FastDataGrid は .NET 10 / Windows 向けの WPF データグリッドです。固定行高の一覧と行選択を提供し、標準 `DataGrid` の仮想化とコンテナー再利用を有効にした構成と比較します。ライブラリは WPF のみを参照します。
+FastDataGrid は .NET 10 / Windows 向けの WPF データグリッドです。固定行高の一覧、行選択、列ヘッダーからのソートを提供し、標準 `DataGrid` の仮想化とコンテナー再利用を有効にした構成と比較します。ライブラリは WPF のみを参照します。
 
 標準 `DataGrid` は表示範囲に行、セル、ヘッダー、テキスト要素を生成し、仮想化パネルがそれらを再利用します。FastDataGrid は一つの描画面で表示範囲の文字列と画像を描き、外側の `ScrollViewer` がスクロールバーを提供します。UI Automation の論理要素は問い合わせに応じて生成します。
 
@@ -57,7 +57,7 @@ Phase 1 の100万行・7列の比較では、最適化 DataGrid に対して初�
 - [バインディング](docs/binding.md) · [選択](docs/selection.md) · [UI Automation](docs/automation.md)
 - [Fast Explorer の調査と互換性](docs/compatibility.md) · [ロードマップ](docs/roadmap.md)
 
-行の単一・複数選択、`SelectedItem` / `SelectedIndex` バインディング、Ctrl・Shift・Ctrl+A に対応しています。ヘッダー操作によるソート・リサイズ、セル選択、編集、セルテンプレート、列の自動生成、グループ化、可変行高、Grid / GridItem 以外の操作用 UIA パターンは今後の範囲です。公開 API は標準 DataGrid の完全互換ではありません。NuGet 配布は準備段階です。
+行の単一・複数選択、`SelectedItem` / `SelectedIndex` バインディング、Ctrl・Shift・Ctrl+A に対応しています。テキスト列のヘッダーをクリックすると昇順・降順が切り替わり、選択とフォーカスは同じ項目に残ります。列のドラッグリサイズ、セル選択、編集、セルテンプレート、列の自動生成、グループ化、可変行高、Grid / GridItem 以外の操作用 UIA パターンは今後の範囲です。公開 API は標準 DataGrid の完全互換ではありません。NuGet 配布は準備段階です。
 
 [MIT License](LICENSE)
 

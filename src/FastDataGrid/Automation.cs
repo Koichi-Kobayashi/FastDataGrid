@@ -117,7 +117,7 @@ internal sealed class FastDataGridAutomationPeer(FastDataGrid grid)
         }
 
         private string RowId => Grid.RowAutomationIdSelector?.Invoke(Grid.Row(row)) is { Length: > 0 } id
-            ? "row-key/" + Uri.EscapeDataString(id) : $"row/{row}";
+            ? "row-key/" + Uri.EscapeDataString(id) : $"row/{Grid.SourceIndex(row)}";
         private string ColumnId => Grid.Columns[column].AutomationId is { Length: > 0 } id
             ? "column-key/" + Uri.EscapeDataString(id) : $"column/{column}";
 

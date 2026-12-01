@@ -73,7 +73,7 @@ public sealed partial class FastDataGrid
     }
 
     internal RowSelection SelectedRows => selection;
-    internal int FocusedRow => IsKeyboardFocused ? currentIndex : -1;
+    internal int FocusedRow => IsKeyboardFocused ? ViewIndex(currentIndex) : -1;
 
     public void SelectAll()
     {
@@ -82,7 +82,7 @@ public sealed partial class FastDataGrid
             throw new InvalidOperationException("SelectAll requires Extended selection.");
         if (RowCount == 0) return;
         var previousCount = selection.Count;
-        if (currentIndex < 0) currentIndex = 0;
+        if (currentIndex < 0) currentIndex = SourceIndex(0);
         if (anchorIndex < 0) anchorIndex = currentIndex;
         var changed = selection.Replace(new(0, RowCount));
         PublishSelection(previousCount, changed, primaryIndex >= 0 ? primaryIndex : currentIndex);
@@ -113,7 +113,7 @@ public sealed partial class FastDataGrid
             deferredItem = null;
             return;
         }
-        SelectOnly(index < RowCount ? index : -1);
+        SelectOnly(index < RowCount ? SourceIndex(index) : -1);
     }
 
     private void SelectItemFromProperty(object? item)
@@ -131,12 +131,12 @@ public sealed partial class FastDataGrid
     private int FindRow(object? item)
     {
         if (item is null) return -1;
-        if (primaryIndex >= 0 && primaryIndex < RowCount && ReferenceEquals(Row(primaryIndex), item))
+        if (primaryIndex >= 0 && primaryIndex < RowCount && ReferenceEquals(items[primaryIndex], item))
             return primaryIndex;
         var equalIndex = -1;
         for (var index = 0; index < RowCount; index++)
         {
-            var candidate = Row(index);
+            var candidate = items[index];
             if (ReferenceEquals(candidate, item)) return index;
             if (equalIndex < 0 && Equals(candidate, item)) equalIndex = index;
         }
@@ -150,14 +150,15 @@ public sealed partial class FastDataGrid
 
     private void PublishSelection(int previousCount, bool changed, int preferredIndex)
     {
-        primaryIndex = selection.Contains(preferredIndex) ? preferredIndex : selection.First;
+        primaryIndex = selection.Contains(preferredIndex) ? preferredIndex :
+            rowOrder is null || selection.Count == 0 ? selection.First : SelectedSourcesInViewOrder().First();
         if (changed) selectionVersion++;
         surface.SelectionAppearanceChanged();
         updatingSelectionProperties = true;
         try
         {
-            SetCurrentValue(SelectedIndexProperty, primaryIndex);
-            SetCurrentValue(SelectedItemProperty, primaryIndex < 0 ? null : Row(primaryIndex));
+            SetCurrentValue(SelectedIndexProperty, ViewIndex(primaryIndex));
+            SetCurrentValue(SelectedItemProperty, primaryIndex < 0 ? null : items[primaryIndex]);
         }
         finally { updatingSelectionProperties = false; }
         if (changed) RaiseEvent(new FastDataGridSelectionChangedEventArgs(previousCount, selection.Count));
@@ -228,33 +229,37 @@ public sealed partial class FastDataGrid
 
     internal void SelectRowByInput(int row, ModifierKeys modifiers)
     {
+        var source = SourceIndex(row);
         var previousCount = selection.Count;
         var previousCurrent = currentIndex;
-        currentIndex = row;
+        currentIndex = source;
         var extend = SelectionMode == DataGridSelectionMode.Extended;
         var shift = extend && modifiers.HasFlag(ModifierKeys.Shift);
         var control = extend && modifiers.HasFlag(ModifierKeys.Control);
         bool changed;
         if (shift)
         {
-            if (anchorIndex < 0) anchorIndex = previousCurrent >= 0 ? previousCurrent : row;
-            var range = new IndexRange(Math.Min(anchorIndex, row), Math.Max(anchorIndex, row) + 1);
-            changed = control ? selection.Add(range) : selection.Replace(range);
+            if (anchorIndex < 0) anchorIndex = previousCurrent >= 0 ? previousCurrent : source;
+            var anchorView = ViewIndex(anchorIndex);
+            var range = new IndexRange(Math.Min(anchorView, row), Math.Max(anchorView, row) + 1);
+            changed = rowOrder is { } order && range.End - range.Start != RowCount
+                ? selection.ApplyMappedRanges(order.SourceRanges(range), control)
+                : control ? selection.Add(range) : selection.Replace(range);
         }
         else
         {
-            anchorIndex = row;
+            anchorIndex = source;
             if (control)
             {
-                selection.Toggle(row);
+                selection.Toggle(source);
                 changed = true;
             }
             else
             {
-                changed = selection.Replace(new(row, row + 1));
+                changed = selection.Replace(new(source, source + 1));
             }
         }
-        PublishSelection(previousCount, changed, row);
+        PublishSelection(previousCount, changed, source);
     }
 
     internal bool HandleSelectionKey(Key key, ModifierKeys modifiers)
@@ -269,7 +274,7 @@ public sealed partial class FastDataGrid
         }
         if (RowCount == 0) return false;
         var visible = surface.VisibleRows;
-        var current = currentIndex < 0 ? Math.Min(visible.Start, RowCount - 1) : currentIndex;
+        var current = currentIndex < 0 ? Math.Min(visible.Start, RowCount - 1) : ViewIndex(currentIndex);
         var revision = Revision;
         if (key == Key.Space)
         {
@@ -291,7 +296,7 @@ public sealed partial class FastDataGrid
         if (target < 0) return false;
         if (control && !shift && SelectionMode == DataGridSelectionMode.Extended)
         {
-            currentIndex = target;
+            currentIndex = SourceIndex(target);
             surface.SelectionAppearanceChanged();
         }
         else
@@ -302,21 +307,84 @@ public sealed partial class FastDataGrid
         return true;
     }
 
+    internal IEnumerable<IndexRange> SelectedViewRanges(IndexRange viewport)
+    {
+        if (rowOrder is null || selection.Count == RowCount) return selection.Intersect(viewport);
+        return SortedSelectionInViewport(viewport);
+    }
+
+    private IEnumerable<IndexRange> SortedSelectionInViewport(IndexRange viewport)
+    {
+        var start = -1;
+        for (var row = viewport.Start; row < viewport.End; row++)
+        {
+            if (selection.Contains(SourceIndex(row)))
+            {
+                if (start < 0) start = row;
+            }
+            else if (start >= 0)
+            {
+                yield return new(start, row);
+                start = -1;
+            }
+        }
+        if (start >= 0) yield return new(start, viewport.End);
+    }
+
+    private IEnumerable<int> SelectedSourcesInViewOrder()
+    {
+        if (selection.Count == 0) yield break;
+        var count = RowCount;
+        if (rowOrder is null)
+        {
+            foreach (var range in selection.Intersect(new(0, count)))
+                for (var row = range.Start; row < range.End; row++) yield return row;
+        }
+        else if (selection.Count < count / 8)
+        {
+            var views = new int[selection.Count];
+            var index = 0;
+            foreach (var range in selection.Intersect(new(0, count)))
+                for (var row = range.Start; row < range.End; row++) views[index++] = ViewIndex(row);
+            Array.Sort(views);
+            foreach (var view in views) yield return SourceIndex(view);
+        }
+        else
+        {
+            for (var view = 0; view < count; view++)
+            {
+                var source = SourceIndex(view);
+                if (selection.Contains(source)) yield return source;
+            }
+        }
+    }
+
     private sealed class SelectedItemList(FastDataGrid owner) : IReadOnlyList<object?>
     {
         public int Count => owner.selection.Count;
-        public object? this[int index] => owner.Row(owner.selection.RowAt(index));
+        public object? this[int index]
+        {
+            get
+            {
+                ArgumentOutOfRangeException.ThrowIfNegative(index);
+                ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(index, Count);
+                if (owner.rowOrder is null || Count == 1) return owner.items[owner.selection.RowAt(index)];
+                if (Count == owner.RowCount) return owner.Row(index);
+                return owner.items[owner.SelectedSourcesInViewOrder().ElementAt(index)];
+            }
+        }
 
         public IEnumerator<object?> GetEnumerator()
         {
             var version = owner.selectionVersion;
-            foreach (var range in owner.selection.Intersect(new(0, owner.RowCount)))
-                for (var row = range.Start; row < range.End; row++)
-                {
-                    if (version != owner.selectionVersion)
-                        throw new InvalidOperationException("Selection changed while enumerating selected items.");
-                    yield return owner.Row(row);
-                }
+            foreach (var source in owner.SelectedSourcesInViewOrder())
+            {
+                if (version != owner.selectionVersion)
+                    throw new InvalidOperationException("Selection changed while enumerating selected items.");
+                yield return owner.items[source];
+                if (version != owner.selectionVersion)
+                    throw new InvalidOperationException("Selection changed while enumerating selected items.");
+            }
         }
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }

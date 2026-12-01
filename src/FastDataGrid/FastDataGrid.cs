@@ -59,13 +59,17 @@ public sealed partial class FastDataGrid : Decorator
         Child = scroll;
         Columns.CollectionChanged += ColumnsChanged;
         Loaded += (_, _) => Refresh();
-        Unloaded += (_, _) => ObserveRows(new(0, 0));
+        Unloaded += (_, _) =>
+        {
+            ObserveRows(new(0, 0));
+            CancelPendingSort();
+        };
         IsKeyboardFocusedChanged += (_, _) => surface.SelectionAppearanceChanged();
     }
 
     internal bool LayeredDrawing { get => surface.LayeredDrawing; set => surface.LayeredDrawing = value; }
     internal GridSurface Surface => surface;
-    internal object? Row(int index) => items[index];
+    internal object? Row(int index) => items[SourceIndex(index)];
     internal CultureInfo Culture
     {
         get
@@ -120,6 +124,7 @@ public sealed partial class FastDataGrid : Decorator
         subscribedSource = source as INotifyCollectionChanged;
         if (subscribedSource is not null)
             CollectionChangedEventManager.AddHandler(subscribedSource, SourceChanged);
+        ResetSortForSource();
         InvalidateIdentity();
         ScrollToOffsets(0, 0);
         Refresh();
@@ -135,6 +140,7 @@ public sealed partial class FastDataGrid : Decorator
             !source.GetType().GetInterfaces().Any(type => type.IsGenericType &&
                 type.GetGenericTypeDefinition() == typeof(IReadOnlyList<>)))
             items = IndexedItems.Create(source);
+        ResetSortForSource();
         InvalidateIdentity();
         Refresh();
         RemapSelection(e);
@@ -164,6 +170,7 @@ public sealed partial class FastDataGrid : Decorator
             Layout.Append(Columns[^1].Width);
         else
             Layout.Reset(Columns);
+        CheckSortColumns();
         InvalidateIdentity();
         Refresh();
     }
@@ -177,6 +184,9 @@ public sealed partial class FastDataGrid : Decorator
     private void ColumnChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(FastDataGridColumn.Width)) Layout.Reset(Columns);
+        if (sender is FastDataGridColumn column && e.PropertyName is nameof(FastDataGridColumn.Binding)
+            or nameof(FastDataGridColumn.ValueSelector) or nameof(FastDataGridColumn.SortKeySelector) or nameof(FastDataGridColumn.CanUserSort))
+            InvalidateSortKey(column);
         if (e.PropertyName == nameof(FastDataGridColumn.AutomationId)) InvalidateIdentity();
         Refresh();
     }
@@ -253,11 +263,18 @@ public sealed partial class FastDataGrid : Decorator
         e.Handled = true;
     }
 
-    protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
+    protected override async void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonDown(e);
         if (e.Handled) return;
-        var row = surface.HitBodyRow(e.GetPosition(surface));
+        var position = e.GetPosition(surface);
+        if (surface.Hit(position) is { Row: -1 } header && CanUserSortColumns && Columns[header.Column].SupportsSorting)
+        {
+            e.Handled = true;
+            await SortHeaderAsync(header.Column);
+            return;
+        }
+        var row = surface.HitBodyRow(position);
         if (row < 0) return;
         var revision = Revision;
         Focus();

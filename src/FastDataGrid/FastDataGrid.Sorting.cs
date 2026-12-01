@@ -1,0 +1,176 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Threading;
+
+namespace FastDataGrid;
+
+public sealed class FastDataGridSortFailedEventArgs(FastDataGridColumn column, Exception error) : EventArgs
+{
+    public FastDataGridColumn Column { get; } = column;
+    public Exception Error { get; } = error;
+}
+
+internal readonly record struct SortTimings(double SnapshotMilliseconds, double OrderMilliseconds,
+    double CollationMilliseconds, int CollationKeyBytes);
+
+public sealed partial class FastDataGrid
+{
+    private RowOrder? rowOrder;
+    private CancellationTokenSource? sortRequest;
+    private FastDataGridColumn? pendingColumn;
+    private ListSortDirection pendingDirection;
+
+    public static readonly DependencyProperty CanUserSortColumnsProperty = DependencyProperty.Register(
+        nameof(CanUserSortColumns), typeof(bool), typeof(FastDataGrid), new FrameworkPropertyMetadata(true));
+    private static readonly DependencyPropertyKey IsSortingPropertyKey = DependencyProperty.RegisterReadOnly(
+        nameof(IsSorting), typeof(bool), typeof(FastDataGrid), new FrameworkPropertyMetadata(false));
+    public static readonly DependencyProperty IsSortingProperty = IsSortingPropertyKey.DependencyProperty;
+
+    public bool CanUserSortColumns { get => (bool)GetValue(CanUserSortColumnsProperty); set => SetValue(CanUserSortColumnsProperty, value); }
+    public bool IsSorting => (bool)GetValue(IsSortingProperty);
+    public FastDataGridColumn? SortColumn { get; private set; }
+    public ListSortDirection? SortDirection { get; private set; }
+    public event EventHandler<FastDataGridSortFailedEventArgs>? SortFailed;
+
+    internal int SourceIndex(int view) => view < 0 ? -1 : rowOrder?.SourceAt(view) ?? view;
+    private int ViewIndex(int source) => source < 0 ? -1 : rowOrder?.ViewOf(source) ?? source;
+
+    public Task<bool> SortAsync(FastDataGridColumn column, ListSortDirection direction,
+        CancellationToken cancellationToken = default) =>
+        SortCoreAsync(column, direction, cancellationToken);
+
+    internal async Task<bool> SortCoreAsync(FastDataGridColumn column, ListSortDirection direction,
+        CancellationToken cancellationToken, bool useCollationKeys = true, Action<SortTimings>? reportTimings = null)
+    {
+        VerifyAccess();
+        ArgumentNullException.ThrowIfNull(column);
+        if (!Columns.Contains(column) || !column.SupportsSorting)
+            throw new ArgumentException("Choose a sortable column from this grid.", nameof(column));
+        if (direction is not (ListSortDirection.Ascending or ListSortDirection.Descending))
+            throw new ArgumentOutOfRangeException(nameof(direction));
+        if (cancellationToken.IsCancellationRequested) return false;
+
+        sortRequest?.Cancel();
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        sortRequest = request;
+        pendingColumn = column;
+        pendingDirection = direction;
+        SetValue(IsSortingPropertyKey, true);
+        var token = request.Token;
+        try
+        {
+            // Read models and invoke application callbacks only on the dispatcher. Workers receive copied keys.
+            var snapshotStart = Stopwatch.GetTimestamp();
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            token.ThrowIfCancellationRequested();
+            var count = RowCount;
+            var culture = Culture;
+            var keys = new object?[count];
+            var slice = Stopwatch.GetTimestamp();
+            for (var row = 0; row < count; row++)
+            {
+                token.ThrowIfCancellationRequested();
+                keys[row] = RowOrder.SnapshotKey(column.ReadSortKey(items[row]), culture);
+                if ((row & 127) == 127 && Stopwatch.GetElapsedTime(slice).TotalMilliseconds >= 4)
+                {
+                    await Dispatcher.Yield(DispatcherPriority.Background);
+                    slice = Stopwatch.GetTimestamp();
+                }
+            }
+
+            var snapshotMs = Stopwatch.GetElapsedTime(snapshotStart).TotalMilliseconds;
+            var orderStart = Stopwatch.GetTimestamp();
+            var order = count == 0 ? null :
+                await Task.Run(() => RowOrder.Build(keys, culture.CompareInfo, direction, token, useCollationKeys), token);
+            var orderMs = Stopwatch.GetElapsedTime(orderStart).TotalMilliseconds;
+            if (token.IsCancellationRequested || sortRequest != request) return false;
+            ApplyRowOrder(order, column, direction);
+            reportTimings?.Invoke(new(snapshotMs, orderMs, order?.CollationMilliseconds ?? 0, order?.CollationKeyBytes ?? 0));
+            return true;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return false; }
+        catch (InvalidOperationException error) when (token.IsCancellationRequested && error.InnerException is OperationCanceledException)
+        {
+            // Array.Sort wraps exceptions thrown by its comparison delegate.
+            return false;
+        }
+        finally
+        {
+            if (sortRequest == request)
+            {
+                sortRequest = null;
+                pendingColumn = null;
+                SetValue(IsSortingPropertyKey, false);
+            }
+        }
+    }
+
+    public void ClearSort()
+    {
+        VerifyAccess();
+        CancelPendingSort();
+        if (SortColumn is not null) ApplyRowOrder(null, null, null);
+    }
+
+    internal async Task<bool> SortHeaderAsync(int viewColumn)
+    {
+        var column = Columns[viewColumn];
+        if (!CanUserSortColumns || !column.SupportsSorting) return false;
+        var previous = ReferenceEquals(pendingColumn, column) ? pendingDirection :
+            ReferenceEquals(SortColumn, column) ? SortDirection : null;
+        var direction = previous == ListSortDirection.Ascending ? ListSortDirection.Descending : ListSortDirection.Ascending;
+        try { return await SortAsync(column, direction); }
+        catch (Exception error)
+        {
+            SortFailed?.Invoke(this, new FastDataGridSortFailedEventArgs(column, error));
+            return false;
+        }
+    }
+
+    private void ApplyRowOrder(RowOrder? order, FastDataGridColumn? column, ListSortDirection? direction)
+    {
+        var visible = surface.VisibleRows;
+        var oldFocus = ViewIndex(currentIndex);
+        var revealFocus = oldFocus >= 0 && (IsKeyboardFocused || oldFocus >= visible.Start && oldFocus < visible.End);
+        rowOrder = order;
+        SortColumn = column;
+        SortDirection = direction;
+        selectionVersion++;
+        InvalidateIdentity();
+        if (revealFocus) ScrollIntoView(ViewIndex(currentIndex));
+        else ScrollToOffsets(double.NaN, 0);
+        surface.RequestDraw();
+        PublishSelection(selection.Count, false, primaryIndex);
+    }
+
+    private void CancelPendingSort()
+    {
+        if (sortRequest is not { } request) return;
+        request.Cancel();
+        sortRequest = null;
+        pendingColumn = null;
+        SetValue(IsSortingPropertyKey, false);
+    }
+
+    private void ResetSortForSource()
+    {
+        CancelPendingSort();
+        rowOrder = null;
+        SortColumn = null;
+        SortDirection = null;
+    }
+
+    private void CheckSortColumns()
+    {
+        if (pendingColumn is { } pending && !Columns.Contains(pending)) CancelPendingSort();
+        if (SortColumn is { } sorted && !Columns.Contains(sorted)) ApplyRowOrder(null, null, null);
+    }
+
+    private void InvalidateSortKey(FastDataGridColumn column)
+    {
+        if (ReferenceEquals(pendingColumn, column)) CancelPendingSort();
+        if (ReferenceEquals(SortColumn, column)) ApplyRowOrder(null, null, null);
+    }
+
+}

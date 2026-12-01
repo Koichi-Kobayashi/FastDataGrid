@@ -27,6 +27,8 @@ internal static class Program
                         int.Parse(columns), bool.Parse(uia), path),
                 ["--uia-client", var handle, var stop, var result] => RunClient(long.Parse(handle), stop, result),
                 ["--selection-preview", var output] => SelectionPreviewBenchmark.Run(output),
+                ["--sort", var output] => SortBenchmark.Run(output),
+                ["--sort-compare", var output] => SortBenchmark.Run(output, compare: true),
                 _ => RunMatrix(args)
             };
         }
@@ -39,6 +41,8 @@ internal static class Program
         {
             Console.WriteLine("Usage: FastDataGrid.Benchmarks [output.json] [counts] [warm-trials] [scroll-frames] [columns] [kinds] [uia:true|false]");
             Console.WriteLine("       FastDataGrid.Benchmarks --selection-preview output.json");
+            Console.WriteLine("       FastDataGrid.Benchmarks --sort output.json");
+            Console.WriteLine("       FastDataGrid.Benchmarks --sort-compare output.json");
             return 0;
         }
         var output = Path.GetFullPath(args.ElementAtOrDefault(0) ?? "artifacts/benchmark.json");

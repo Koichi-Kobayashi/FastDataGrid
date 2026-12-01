@@ -279,7 +279,7 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
         var rows = VisibleRows;
         if (rows.Start == rows.End || ViewportWidth <= 0) return;
         if (grid.SelectedRows.Count > 0)
-            foreach (var range in grid.SelectedRows.Intersect(rows))
+            foreach (var range in grid.SelectedViewRanges(rows))
             {
                 var bounds = RowBounds(range.Start, range.End);
                 if (bounds.Height > 0) context.DrawRectangle(SelectionBrush, null, bounds);
@@ -327,10 +327,35 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
         for (var column = columns.Start; column < columns.End; column++)
         {
             var x = grid.Layout.Start(column) - origin;
-            var width = grid.Columns[column].Width;
-            DrawText(context, grid.Columns[column].Header, x, 0, width, HeaderHeight, style, true);
+            var definition = grid.Columns[column];
+            var width = definition.Width;
+            var direction = ReferenceEquals(grid.SortColumn, definition) && width >= 28 ? grid.SortDirection : null;
+            DrawText(context, definition.Header, x, 0, width - (direction.HasValue ? 16 : 0), HeaderHeight, style, true);
+            if (direction is { } sort)
+            {
+                context.PushTransform(new TranslateTransform(x + width - 16, HeaderHeight / 2 - 3));
+                context.DrawGeometry(style.Foreground, null, sort == System.ComponentModel.ListSortDirection.Ascending
+                    ? ascendingArrow : descendingArrow);
+                context.Pop();
+            }
             context.DrawRectangle(style.Palette.Separator, null, new Rect(x + width - 1, 8, 1, 16));
         }
+    }
+
+    private static readonly Geometry ascendingArrow = SortArrow(6, 0);
+    private static readonly Geometry descendingArrow = SortArrow(0, 6);
+
+    private static Geometry SortArrow(double baseY, double tipY)
+    {
+        var shape = new StreamGeometry();
+        using (var context = shape.Open())
+        {
+            context.BeginFigure(new Point(0, baseY), true, true);
+            context.LineTo(new Point(4, tipY), true, false);
+            context.LineTo(new Point(8, baseY), true, false);
+        }
+        shape.Freeze();
+        return shape;
     }
 
     private static void DrawImage(DrawingContext context, ImageSource image, Rect cell)

@@ -13,9 +13,9 @@
 
 ## 識別と仮想化
 
-グリッドの ID は `AutomationProperties.AutomationId="Files"`、列の ID は `FastDataGridColumn.AutomationId` を設定します。任意の `RowAutomationIdSelector` はモデルの不変で一意なキーを返すデリゲートです。例として行キー `abc` と列ID `name` のセルは `row-key/abc/column-key/name` です。キー部分は URI エスケープされます。キーの設定がない場合は行・列番号で識別するため、更新をまたぐ自動テストは安定キーを使います。提供したキーの一意性はアプリ側の責務です。
+グリッドの ID は `AutomationProperties.AutomationId="Files"`、列の ID は `FastDataGridColumn.AutomationId` を設定します。任意の `RowAutomationIdSelector` はモデルの不変で一意なキーを返すデリゲートです。例として行キー `abc` と列ID `name` のセルは `row-key/abc/column-key/name` です。キー部分は URI エスケープされます。キー未指定の行IDは元データの位置を使うため、ソートで表示位置が変わっても同じです。元データの挿入や削除をまたぐ自動テストには安定キーを使います。提供したキーの一意性はアプリ側の責務です。
 
-可視ピアだけをグリッドが保持し、描画の更新とピアの作成を分けています。画面外のセルを `GridPattern.GetItem` で要求すると、標準 WPF DataGrid と同様にその位置へスクロールしてから要素を返します。ソースの差し替え、コレクション通知、列構成の変更後は古いピアを失効させます。安定 ID は再検索に使い、取得済みピアに依存しません。
+可視ピアだけをグリッドが保持し、描画の更新とピアの作成を分けています。画面外のセルを `GridPattern.GetItem` で要求すると、標準 WPF DataGrid と同様にその表示位置へスクロールしてから要素を返します。ソート、ソースの差し替え、コレクション通知、列構成の変更後は古いピアを失効させます。安定 ID は再検索に使い、取得済みピアに依存しません。
 
 正式な仮想プレースホルダーには `IVirtualizedItemProvider.Realize` が必要です。`ItemContainer` と `VirtualizedItem` は後続フェーズで提供予定です。Table、Selection、Scroll、ScrollItem、Value、Invoke のパターンと個別の構造・値変更イベントも今後の対象です。
 

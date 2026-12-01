@@ -10,6 +10,8 @@ public abstract class FastDataGridColumn : INotifyPropertyChanged
     private string automationId = "";
     private double width = 160;
     private Binding? binding;
+    private bool canUserSort = true;
+    private Func<object?, object?>? sortKeySelector;
     private readonly Dictionary<(Type Type, string Property), PropertyDescriptor?> properties = new();
 
     public string Header { get => header; set { header = value ?? ""; Changed(nameof(Header)); } }
@@ -40,10 +42,38 @@ public abstract class FastDataGridColumn : INotifyPropertyChanged
     }
     private Func<object?, object?>? selector;
 
+    public bool CanUserSort { get => canUserSort; set { canUserSort = value; Changed(nameof(CanUserSort)); } }
+    public Func<object?, object?>? SortKeySelector
+    {
+        get => sortKeySelector;
+        set { sortKeySelector = value; Changed(nameof(SortKeySelector)); }
+    }
+    internal bool SupportsSorting => CanUserSort && (this is FastDataGridTextColumn || SortKeySelector is not null);
+
     public event PropertyChangedEventHandler? PropertyChanged;
     protected void Changed(string property) => PropertyChanged?.Invoke(this, new(property));
 
     internal object? Read(object? item, CultureInfo culture, Type target)
+    {
+        var configuration = Binding;
+        var value = ReadRaw(item);
+        culture = configuration?.ConverterCulture ?? culture;
+        if (configuration?.Converter is { } converter)
+            value = converter.Convert(value, target, configuration.ConverterParameter, culture);
+        if (ReferenceEquals(value, System.Windows.DependencyProperty.UnsetValue) || ReferenceEquals(value, System.Windows.Data.Binding.DoNothing))
+            value = configuration?.FallbackValue;
+        if (ReferenceEquals(value, System.Windows.DependencyProperty.UnsetValue)) value = null;
+        if (value is null && configuration is not null &&
+            !ReferenceEquals(configuration.TargetNullValue, System.Windows.DependencyProperty.UnsetValue))
+            value = configuration.TargetNullValue;
+        if (target == typeof(string) && configuration?.StringFormat is { Length: > 0 } format)
+            return string.Format(culture, format.Contains('{') ? format : "{0:" + format + "}", value);
+        return value;
+    }
+
+    internal object? ReadSortKey(object? item) => SortKeySelector is { } selector ? selector(item) : ReadRaw(item);
+
+    private object? ReadRaw(object? item)
     {
         var configuration = Binding;
         var path = configuration?.Path?.Path;
@@ -64,17 +94,6 @@ public abstract class FastDataGridColumn : INotifyPropertyChanged
             }
         }
 
-        culture = configuration?.ConverterCulture ?? culture;
-        if (configuration?.Converter is { } converter)
-            value = converter.Convert(value, target, configuration.ConverterParameter, culture);
-        if (ReferenceEquals(value, System.Windows.DependencyProperty.UnsetValue) || ReferenceEquals(value, System.Windows.Data.Binding.DoNothing))
-            value = configuration?.FallbackValue;
-        if (ReferenceEquals(value, System.Windows.DependencyProperty.UnsetValue)) value = null;
-        if (value is null && configuration is not null &&
-            !ReferenceEquals(configuration.TargetNullValue, System.Windows.DependencyProperty.UnsetValue))
-            value = configuration.TargetNullValue;
-        if (target == typeof(string) && configuration?.StringFormat is { Length: > 0 } format)
-            return string.Format(culture, format.Contains('{') ? format : "{0:" + format + "}", value);
         return value;
     }
 

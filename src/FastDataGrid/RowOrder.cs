@@ -1,0 +1,156 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Globalization;
+
+namespace FastDataGrid;
+
+internal sealed class RowOrder(int[] sourceByView, int[] viewBySource, int collationKeyBytes, double collationMilliseconds)
+{
+    internal int SourceAt(int view) => sourceByView[view];
+    internal int ViewOf(int source) => viewBySource[source];
+    internal int CollationKeyBytes { get; } = collationKeyBytes;
+    internal double CollationMilliseconds { get; } = collationMilliseconds;
+
+    internal static object? SnapshotKey(object? value, CultureInfo culture) => value switch
+    {
+        null or string or bool or char or sbyte or byte or short or ushort or int or uint or long or ulong or
+            float or double or decimal or DateTime or DateTimeOffset or DateOnly or TimeOnly or TimeSpan or Guid => value,
+        _ => Convert.ToString(value, culture)
+    };
+
+    internal static RowOrder Build(object?[] keys, CompareInfo comparison, ListSortDirection direction,
+        CancellationToken token, bool useCollationKeys = true)
+    {
+        var preparationStart = Stopwatch.GetTimestamp();
+        var collation = useCollationKeys && keys.Length >= 8_192 ? CollationKeys.TryCreate(keys, comparison, token) : null;
+        var preparationMs = useCollationKeys ? Stopwatch.GetElapsedTime(preparationStart).TotalMilliseconds : 0;
+        var order = new int[keys.Length];
+        for (var i = 0; i < order.Length; i++) order[i] = i;
+        var checks = 0;
+        var descending = direction == ListSortDirection.Descending;
+        Array.Sort(order, (left, right) =>
+        {
+            if ((checks++ & 4095) == 0) token.ThrowIfCancellationRequested();
+            var first = descending ? right : left;
+            var second = descending ? left : right;
+            var result = collation is null ? CompareKeys(keys[first], keys[second], comparison) :
+                collation.Compare(first, second);
+            return result != 0 ? result : left.CompareTo(right);
+        });
+        var inverse = new int[order.Length];
+        for (var i = 0; i < order.Length; i++) inverse[order[i]] = i;
+        token.ThrowIfCancellationRequested();
+        return new RowOrder(order, inverse, collation?.ByteCount ?? 0, preparationMs);
+    }
+
+    private static int CompareKeys(object? left, object? right, CompareInfo comparison)
+    {
+        if (ReferenceEquals(left, right)) return 0;
+        if (left is null) return -1;
+        if (right is null) return 1;
+        var leftType = left.GetType();
+        var rightType = right.GetType();
+        if (leftType != rightType) return StringComparer.Ordinal.Compare(leftType.FullName, rightType.FullName);
+        if (left is string leftText) return comparison.Compare(leftText, (string)right);
+        return ((IComparable)left).CompareTo(right);
+    }
+
+    internal List<IndexRange> SourceRanges(IndexRange views)
+    {
+        var ranges = new List<IndexRange>();
+        var length = views.End - views.Start;
+        if (length > 4096)
+        {
+            for (var source = 0; source < viewBySource.Length; source++)
+                if (viewBySource[source] >= views.Start && viewBySource[source] < views.End)
+                    Append(ranges, source);
+        }
+        else
+        {
+            var sources = sourceByView.AsSpan(views.Start, length).ToArray();
+            Array.Sort(sources);
+            foreach (var source in sources) Append(ranges, source);
+        }
+        return ranges;
+    }
+
+    private static void Append(List<IndexRange> ranges, int source)
+    {
+        if (ranges.Count != 0 && ranges[^1].End == source)
+            ranges[^1] = new(ranges[^1].Start, source + 1);
+        else
+            ranges.Add(new(source, source + 1));
+    }
+
+    private sealed class CollationKeys(object?[] source, byte[] data, int[] offsets)
+    {
+        private const int MemoryBudget = 96 * 1024 * 1024;
+        private const int MaxStringLength = 65_536;
+        private const int BlockLength = 32_768;
+        internal int ByteCount => data.Length;
+
+        internal static CollationKeys? TryCreate(object?[] source, CompareInfo comparison, CancellationToken token)
+        {
+            if (source.Length >= MemoryBudget / sizeof(int)) return null;
+            foreach (var value in source)
+                if (value is not null && (value is not string text || text.Length > MaxStringLength)) return null;
+
+            var offsets = new int[source.Length + 1];
+            var byteBudget = MemoryBudget - offsets.Length * sizeof(int);
+            var blocks = (source.Length - 1) / BlockLength + 1;
+            var options = new ParallelOptions { CancellationToken = token, MaxDegreeOfParallelism = Math.Min(4, Environment.ProcessorCount) };
+            var bytes = 0L;
+            var sized = Parallel.For(0, blocks, options, (block, loop) =>
+            {
+                var start = block * BlockLength;
+                var end = Math.Min(source.Length, start + BlockLength);
+                var blockBytes = 0L;
+                for (var i = start; i < end; i++)
+                {
+                    if ((i & 1023) == 0)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        if (loop.IsStopped) return;
+                    }
+                    var length = source[i] is string text ? comparison.GetSortKeyLength(text, CompareOptions.None) : 0;
+                    blockBytes += length;
+                    if (blockBytes > byteBudget)
+                    {
+                        loop.Stop();
+                        return;
+                    }
+                    offsets[i + 1] = length;
+                }
+                if (Interlocked.Add(ref bytes, blockBytes) > byteBudget) loop.Stop();
+            });
+            if (!sized.IsCompleted) return null;
+            for (var i = 1; i < offsets.Length; i++) offsets[i] += offsets[i - 1];
+
+            var data = GC.AllocateUninitializedArray<byte>(offsets[^1]);
+            Parallel.For(0, blocks, options, block =>
+            {
+                var start = block * BlockLength;
+                var end = Math.Min(source.Length, start + BlockLength);
+                for (var i = start; i < end; i++)
+                {
+                    if ((i & 1023) == 0) token.ThrowIfCancellationRequested();
+                    if (source[i] is string text)
+                        comparison.GetSortKey(text, data.AsSpan(offsets[i], offsets[i + 1] - offsets[i]), CompareOptions.None);
+                }
+            });
+            return new CollationKeys(source, data, offsets);
+        }
+
+        internal int Compare(int left, int right)
+        {
+            var leftStart = offsets[left];
+            var rightStart = offsets[right];
+            var leftLength = offsets[left + 1] - leftStart;
+            var rightLength = offsets[right + 1] - rightStart;
+            // A string can have a zero-length key. Keep it ordered separately from null.
+            if (leftLength == 0 && source[left] is null) return rightLength == 0 && source[right] is null ? 0 : -1;
+            if (rightLength == 0 && source[right] is null) return 1;
+            return data.AsSpan(leftStart, leftLength).SequenceCompareTo(data.AsSpan(rightStart, rightLength));
+        }
+    }
+}
