@@ -6,8 +6,8 @@ using System.Windows.Controls;
 
 namespace FastDataGrid;
 
-internal sealed class FastDataGridAutomationPeer(FastDataGrid grid)
-    : FrameworkElementAutomationPeer(grid), IGridProvider, ISelectionProvider
+internal sealed partial class FastDataGridAutomationPeer(FastDataGrid grid)
+    : FrameworkElementAutomationPeer(grid), IGridProvider, ISelectionProvider, IItemContainerProvider
 {
     private Dictionary<(int Row, int Column), GridPartPeer> parts = [];
     private long revision = -1;
@@ -18,7 +18,8 @@ internal sealed class FastDataGridAutomationPeer(FastDataGrid grid)
     protected override string GetClassNameCore() => nameof(FastDataGrid);
     protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.DataGrid;
     public override object? GetPattern(PatternInterface patternInterface) =>
-        patternInterface is PatternInterface.Grid or PatternInterface.Selection ? this : base.GetPattern(patternInterface);
+        patternInterface is PatternInterface.Grid or PatternInterface.Selection or PatternInterface.ItemContainer
+            ? this : base.GetPattern(patternInterface);
     int IGridProvider.RowCount => grid.RowCount;
     int IGridProvider.ColumnCount => grid.Columns.Count;
     bool ISelectionProvider.CanSelectMultiple => grid.SelectionMode == DataGridSelectionMode.Extended;
@@ -96,11 +97,13 @@ internal sealed class FastDataGridAutomationPeer(FastDataGrid grid)
     protected override List<AutomationPeer> GetChildrenCore()
     {
         UpdateParts();
+        PromoteVisiblePlaceholder();
         var children = new List<AutomationPeer>();
         for (var column = columns.Start; column < columns.End; column++)
             children.Add(Part(-1, column));
         for (var row = rows.Start; row < rows.End; row++)
             children.Add(Part(row, -1));
+        if (placeholder is { } virtualRow) children.Add(virtualRow);
         return children;
     }
 
@@ -152,6 +155,11 @@ internal sealed class FastDataGridAutomationPeer(FastDataGrid grid)
                     retained.Add(key, peer);
             }
         parts = retained;
+        if (revision != grid.Revision && placeholder is { } obsolete)
+        {
+            obsolete.Expire();
+            placeholder = null;
+        }
         revision = grid.Revision;
         rows = nextRows;
         columns = nextColumns;
@@ -164,13 +172,12 @@ internal sealed class FastDataGridAutomationPeer(FastDataGrid grid)
         protected int RowIndex => row;
         protected int ColumnIndex => column;
         internal bool IsRow => column < 0;
-        protected void CheckAvailable()
+        protected virtual void CheckAvailable()
         {
             if (Grid.Revision != revision) throw new ElementNotAvailableException();
         }
 
-        private string RowId => Grid.RowAutomationIdSelector?.Invoke(Grid.Row(row)) is { Length: > 0 } id
-            ? "row-key/" + Uri.EscapeDataString(id) : $"row/{Grid.SourceIndex(row)}";
+        private string RowId => Owner.RowAutomationId(row);
         private string ColumnId => Grid.Columns[column].AutomationId is { Length: > 0 } id
             ? "column-key/" + Uri.EscapeDataString(id) : $"column/{column}";
 
@@ -184,7 +191,7 @@ internal sealed class FastDataGridAutomationPeer(FastDataGrid grid)
             CheckAvailable();
             if (row < 0) return Grid.Columns[column].Header;
             if (!IsRow) return Grid.CellText(row, column);
-            return string.Format(Grid.Culture, Grid.Culture.TwoLetterISOLanguageName == "ja" ? "行 {0}" : "Row {0}", row + 1);
+            return Owner.RowAutomationName(row);
         }
 
         protected override AutomationControlType GetAutomationControlTypeCore() =>
@@ -220,11 +227,44 @@ internal sealed class FastDataGridAutomationPeer(FastDataGrid grid)
         public override object? GetPattern(PatternInterface patternInterface) => null;
     }
 
-    private sealed class GridRowPeer(FastDataGridAutomationPeer owner, int row, long revision)
-        : GridPartPeer(owner, row, -1, revision), ISelectionItemProvider
+    private sealed class GridRowPeer(FastDataGridAutomationPeer owner, int row, long revision, bool virtualized = false)
+        : GridPartPeer(owner, row, -1, revision), ISelectionItemProvider, IVirtualizedItemProvider
     {
-        public override object? GetPattern(PatternInterface patternInterface) =>
-            patternInterface == PatternInterface.SelectionItem ? this : base.GetPattern(patternInterface);
+        private bool expired;
+        internal bool IsVirtual { get; private set; } = virtualized;
+        internal int ViewRow => RowIndex;
+
+        public override object? GetPattern(PatternInterface patternInterface)
+        {
+            CheckAvailable();
+            return patternInterface switch
+            {
+                PatternInterface.SelectionItem when !IsVirtual => this,
+                PatternInterface.VirtualizedItem when IsVirtual => this,
+                _ => base.GetPattern(patternInterface)
+            };
+        }
+
+        protected override void CheckAvailable()
+        {
+            if (expired) throw new ElementNotAvailableException();
+            base.CheckAvailable();
+        }
+
+        internal bool BelongsTo(FastDataGridAutomationPeer owner) => ReferenceEquals(Owner, owner);
+        internal void EnsureAvailable() => CheckAvailable();
+        internal void Expire() => expired = true;
+        internal void Promote() => IsVirtual = false;
+
+        protected override bool IsContentElementCore() => !IsVirtual;
+        protected override bool IsControlElementCore() => !IsVirtual;
+        protected override List<AutomationPeer>? GetChildrenCore() => IsVirtual ? null : base.GetChildrenCore();
+
+        void IVirtualizedItemProvider.Realize()
+        {
+            CheckAvailable();
+            if (IsVirtual) Owner.RealizeRow(this);
+        }
 
         bool ISelectionItemProvider.IsSelected
         {

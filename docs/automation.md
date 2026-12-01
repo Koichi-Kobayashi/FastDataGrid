@@ -4,8 +4,9 @@
 
 | 要素 | 主な属性とパターン |
 | --- | --- |
-| グリッド | WPF の AutomationProperties による Name、AutomationId、HelpText、LabeledBy。グリッド自身のフォーカス・有効・表示状態。Grid、Selection |
+| グリッド | WPF の AutomationProperties による Name、AutomationId、HelpText、LabeledBy。グリッド自身のフォーカス・有効・表示状態。Grid、Selection、ItemContainer |
 | 行 | Name、AutomationId、DataItem、可視部分の物理スクリーン座標、IsOffscreen、IsEnabled。SelectionItem |
+| 仮想行 | ItemContainer から取得。行の実体化に使う VirtualizedItem |
 | セル | 省略前の表示文字列を Name に使用。AutomationId、Text、物理座標、IsOffscreen、IsEnabled。GridItem（行・列、1×1、ContainingGrid） |
 | ヘッダー | ヘッダーの文字列を Name に使用。AutomationId、HeaderItem、物理座標、IsOffscreen、IsEnabled |
 
@@ -15,9 +16,11 @@
 
 グリッドの ID は `AutomationProperties.AutomationId="Files"`、列の ID は `FastDataGridColumn.AutomationId` を設定します。任意の `RowAutomationIdSelector` はモデルの不変で一意なキーを返すデリゲートです。例として行キー `abc` と列ID `name` のセルは `row-key/abc/column-key/name` です。キー部分は URI エスケープされます。キー未指定の行IDは元データの位置を使うため、ソートで表示位置が変わっても同じです。元データの挿入や削除をまたぐ自動テストには安定キーを使います。提供したキーの一意性はアプリ側の責務です。
 
-可視ピアだけをグリッドが保持し、描画の更新とピアの作成を分けています。画面外のセルを `GridPattern.GetItem` で要求すると、標準 WPF DataGrid と同様にその表示位置へスクロールしてから要素を返します。ソート、ソースの差し替え、コレクション通知、列構成の変更後は古いピアを失効させます。安定 ID は再検索に使い、取得済みピアに依存しません。
+グリッドは可視範囲のピアと、検索で取得した仮想行のピアを最大1件保持します。仮想行は Raw View に置かれます。画面外のセルを `GridPattern.GetItem` で要求すると、標準 WPF DataGrid と同様にその表示位置へスクロールしてから要素を返します。ソート、ソースの差し替え、コレクション通知、列構成の変更後は安定 ID で行を再取得します。
 
-正式な仮想プレースホルダーには `IVirtualizedItemProvider.Realize` が必要です。`ItemContainer` と `VirtualizedItem` は後続フェーズで提供予定です。Table、Scroll、ScrollItem、Value、Invoke のパターンと個別の構造・値変更イベントも今後の対象です。
+`ItemContainerPattern.FindItemByProperty()` は表示順に `AutomationId`、`Name`、`SelectionItemPattern.IsSelectedProperty` で行を検索します。プロパティに `null` を指定すると次の行を取得します。検索中のスクロール位置は維持されます。画面外の結果は仮想行として返り、`VirtualizedItemPattern.Realize()` を呼ぶとその行がスクロール表示され、同じ要素で選択やセルの参照ができます。別の行を取得する前に必要な仮想行を実体化してください。
+
+既定の行 ID は元データの位置から直接検索できます。カスタムキーを使う場合は、`RowAutomationIdLookup` にエスケープ前のキーから現在の元データの位置（未検出は `-1`）を返すデリゲートを設定できます。デリゲートを省略すると表示順にキーを照合します。Table、Scroll、ScrollItem、Value、Invoke のパターンと個別の構造・値変更イベントは今後の対象です。
 
 - [WPF 標準 DataGridAutomationPeer](https://github.com/dotnet/wpf/blob/v10.0.0/src/Microsoft.DotNet.Wpf/src/PresentationFramework/System/Windows/Automation/Peers/DataGridAutomationPeer.cs)
 - [UIA ItemContainer パターン](https://learn.microsoft.com/windows/win32/winauto/uiauto-implementingitemcontainer)
@@ -28,7 +31,7 @@
 
 `SelectionPattern` の `CanSelectMultiple` はグリッドの `SelectionMode` に従い、`IsSelectionRequired` は false です。`GetSelection()` は表示範囲内の選択済み行を表示順に返します。画面外に選択が残っている場合でも結果が空になることがあります。アプリ内から選択総数が必要な場合は `FastDataGrid.SelectedItems.Count` を参照できます。
 
-各行の `SelectionItemPattern` は `IsSelected`、`SelectionContainer`、`Select()`、`AddToSelection()`、`RemoveFromSelection()` に対応します。単一選択モードで別の行が選択済みの場合、`AddToSelection()` は失敗します。`Select()` で現在の選択を置き換えられます。選択操作はスクロール位置を変えません。画面外の行を取得するには `GridPattern.GetItem()` でセルを表示し、その親の DataItem を取得します。
+各行の `SelectionItemPattern` は `IsSelected`、`SelectionContainer`、`Select()`、`AddToSelection()`、`RemoveFromSelection()` に対応します。単一選択モードで別の行が選択済みの場合、`AddToSelection()` は失敗します。`Select()` で現在の選択を置き換えられます。選択操作はスクロール位置を変えません。画面外の選択済み行を探すには `ItemContainerPattern` を使います。
 
 可視行の単独変更では要素選択・追加・解除イベントを発行します。全件選択や範囲変更ではコンテナーの無効化イベントでまとめて通知します。ソート後は安定した AutomationId で行を再取得できます。ソート前に取得した行ピアは操作を拒否します。
 
@@ -50,12 +53,14 @@ Console.WriteLine(pattern.GetItem(0, 1).Current.Name);
 ```
 
 ```csharp
-var cell = pattern.GetItem(0, 1);
-var row = TreeWalker.RawViewWalker.GetParent(cell);
-var item = (SelectionItemPattern)row.GetCurrentPattern(SelectionItemPattern.Pattern);
-item.Select();
-var selection = (SelectionPattern)grid.GetCurrentPattern(SelectionPattern.Pattern);
-Console.WriteLine(selection.Current.GetSelection().Length);
+var container = (ItemContainerPattern)grid.GetCurrentPattern(ItemContainerPattern.Pattern);
+var row = container.FindItemByProperty(null, AutomationElement.AutomationIdProperty, "row/999");
+if (row is not null)
+{
+    if (row.TryGetCurrentPattern(VirtualizedItemPattern.Pattern, out var virtualized))
+        ((VirtualizedItemPattern)virtualized).Realize();
+    ((SelectionItemPattern)row.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+}
 ```
 
 Gallery のボタンと計測結果は次のコマンドで検証できます。

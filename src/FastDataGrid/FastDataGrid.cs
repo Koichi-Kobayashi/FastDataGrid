@@ -32,6 +32,8 @@ public sealed partial class FastDataGrid : Decorator
     public static readonly DependencyProperty RowAutomationIdSelectorProperty = DependencyProperty.Register(
         nameof(RowAutomationIdSelector), typeof(Func<object?, string?>), typeof(FastDataGrid),
         new FrameworkPropertyMetadata(null, (sender, _) => ((FastDataGrid)sender).InvalidateIdentity()));
+    public static readonly DependencyProperty RowAutomationIdLookupProperty = DependencyProperty.Register(
+        nameof(RowAutomationIdLookup), typeof(Func<string, int>), typeof(FastDataGrid), new FrameworkPropertyMetadata(null));
 
     public IEnumerable? ItemsSource { get => (IEnumerable?)GetValue(ItemsSourceProperty); set => SetValue(ItemsSourceProperty, value); }
     public double RowHeight { get => (double)GetValue(RowHeightProperty); set => SetValue(RowHeightProperty, value); }
@@ -39,6 +41,11 @@ public sealed partial class FastDataGrid : Decorator
     {
         get => (Func<object?, string?>?)GetValue(RowAutomationIdSelectorProperty);
         set => SetValue(RowAutomationIdSelectorProperty, value);
+    }
+    public Func<string, int>? RowAutomationIdLookup
+    {
+        get => (Func<string, int>?)GetValue(RowAutomationIdLookupProperty);
+        set => SetValue(RowAutomationIdLookupProperty, value);
     }
     public ObservableCollection<FastDataGridColumn> Columns { get; } = [];
     public int RowCount => items.Count;

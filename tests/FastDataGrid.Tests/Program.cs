@@ -43,6 +43,7 @@ internal static class Program
                 SelectionDataChanges();
                 await WindowTests();
                 await AutomationSelectionTests();
+                await AutomationVirtualizationTests();
                 await SelectionPreviewTests();
                 await ScrollDrawingTests();
                 CollationOrdering();
@@ -300,6 +301,51 @@ internal static class Program
             await Paint(() => grid.IsEnabled = false);
             await External(window, "selection-disabled");
             Equal(1, grid.SelectedIndex);
+        }
+        finally { window.Close(); }
+    }
+
+    private static async Task AutomationVirtualizationTests()
+    {
+        var items = new VirtualRows();
+        var grid = new FastDataGrid
+        {
+            ItemsSource = items,
+            Language = System.Windows.Markup.XmlLanguage.GetLanguage("ja-JP"),
+            RowAutomationIdSelector = item => ((Row)item!).Id,
+            RowAutomationIdLookup = key => int.TryParse(key, out var index) ? index : -1
+        };
+        grid.SelectedIndex = 999_999;
+        AutomationProperties.SetAutomationId(grid, "ProbeGrid");
+        grid.Columns.Add(new FastDataGridTextColumn { Width = 175, Binding = new Binding(nameof(Row.Name)) });
+        var window = new Window { Width = 480, Height = 340, Content = grid };
+        try
+        {
+            await Paint(window.Show);
+            var reads = items.Reads;
+            var visuals = Comparison.VisualCount(grid);
+            await External(window, "virtualized-search");
+            Equal(0d, grid.VerticalOffset);
+            Equal(true, items.Reads - reads < 250);
+            Equal(visuals, Comparison.VisualCount(grid));
+
+            var peer = UIElementAutomationPeer.FromElement(grid);
+            var stale = peer.GetChildren().Single(p => p.GetAutomationId() == "row-key/999999");
+            var staleProvider = (IVirtualizedItemProvider)stale.GetPattern(PatternInterface.VirtualizedItem);
+            grid.RowAutomationIdSelector = null;
+            var rejected = false;
+            try { staleProvider.Realize(); }
+            catch (ElementNotAvailableException) { rejected = true; }
+            Equal(true, rejected);
+            Equal(0d, grid.VerticalOffset);
+
+            await External(window, "virtualized-realize");
+            Equal(999_998, grid.SelectedIndex);
+            Equal("999998", ((Row)grid.SelectedItem!).Id);
+            Equal(true, grid.VerticalOffset > 0);
+            var visible = grid.Surface.VisibleRows;
+            Equal(true, visible.Start <= 999_998 && 999_998 < visible.End);
+            Equal(visuals, Comparison.VisualCount(grid));
         }
         finally { window.Close(); }
     }
@@ -644,6 +690,12 @@ internal static class Program
     {
         var w = AutomationElement.FromHandle(new nint(handle));
         var grid = Find(w, "ProbeGrid") ?? throw new Exception("AutomationId ProbeGrid was not found.");
+        if (stage.StartsWith("virtualized", StringComparison.Ordinal))
+        {
+            RunVirtualizationClient(grid, stage);
+            Console.WriteLine($"PASS: {stage}, {checks} external UIA assertions");
+            return;
+        }
         if (stage.StartsWith("selection", StringComparison.Ordinal))
         {
             RunSelectionClient(grid, stage);
@@ -666,6 +718,9 @@ internal static class Program
             SelectionItem(rowB).Select();
             Equal("row-key/b", selection.Current.GetSelection().Single().Current.AutomationId);
             SelectionItem(rowA).Select();
+            var container = (ItemContainerPattern)grid.GetCurrentPattern(ItemContainerPattern.Pattern);
+            Equal(rowA, container.FindItemByProperty(null, AutomationElement.AutomationIdProperty, "row-key/a"));
+            Equal(rowB, container.FindItemByProperty(null, AutomationElement.AutomationIdProperty, "row-key/b"));
             Console.WriteLine($"PASS: {stage}, {checks} external UIA assertions");
             return;
         }
@@ -704,6 +759,55 @@ internal static class Program
             Equal(false, remote.TryGetCurrentPattern(VirtualizedItemPattern.Pattern, out _));
         }
         Console.WriteLine($"PASS: {stage}, {checks} external UIA assertions");
+    }
+
+    private static void RunVirtualizationClient(AutomationElement grid, string stage)
+    {
+        var container = (ItemContainerPattern)grid.GetCurrentPattern(ItemContainerPattern.Pattern);
+        var provider = (SelectionPattern)grid.GetCurrentPattern(SelectionPattern.Pattern);
+        var first = container.FindItemByProperty(null, null, null);
+        Equal(false, first.Current.IsOffscreen);
+        var baseline = grid.FindAll(TreeScope.Children, System.Windows.Automation.Condition.TrueCondition).Count;
+
+        if (stage == "virtualized-realize")
+        {
+            var far = container.FindItemByProperty(null, AutomationElement.AutomationIdProperty, "row/999998");
+            Equal("row/999998", far.Current.AutomationId);
+            Equal(true, far.Current.IsOffscreen);
+            Equal(false, first.Current.IsOffscreen);
+            var item = (VirtualizedItemPattern)far.GetCurrentPattern(VirtualizedItemPattern.Pattern);
+            item.Realize();
+            Equal(false, far.Current.IsOffscreen);
+            Equal(false, far.TryGetCurrentPattern(VirtualizedItemPattern.Pattern, out _));
+            var selected = SelectionItem(far);
+            selected.Select();
+            Equal(true, selected.Current.IsSelected);
+            Equal("row/999998", provider.Current.GetSelection().Single().Current.AutomationId);
+            Equal(far, container.FindItemByProperty(null, AutomationElement.AutomationIdProperty, "row/999998"));
+            return;
+        }
+
+        Equal("row-key/0", first.Current.AutomationId);
+        Equal("row-key/1", container.FindItemByProperty(first, null, null).Current.AutomationId);
+        Equal(null, container.FindItemByProperty(null, AutomationElement.AutomationIdProperty, "row-key/absent"));
+        Equal(0, provider.Current.GetSelection().Length);
+        var penultimate = container.FindItemByProperty(null, AutomationElement.NameProperty, "行 999999");
+        Equal("row-key/999998", penultimate.Current.AutomationId);
+        Equal(true, penultimate.Current.IsOffscreen);
+        Equal(false, penultimate.TryGetCurrentPattern(SelectionItemPattern.Pattern, out _));
+        var obsolete = (VirtualizedItemPattern)penultimate.GetCurrentPattern(VirtualizedItemPattern.Pattern);
+        var last = container.FindItemByProperty(penultimate, null, null);
+        Equal("row-key/999999", last.Current.AutomationId);
+        var expired = false;
+        try { obsolete.Realize(); }
+        catch (ElementNotAvailableException) { expired = true; }
+        Equal(true, expired);
+        Equal(last, container.FindItemByProperty(null, SelectionItemPattern.IsSelectedProperty, true));
+        Equal(last, container.FindItemByProperty(null, AutomationElement.AutomationIdProperty, "row-key/999999"));
+        Equal(null, container.FindItemByProperty(last, null, null));
+        Equal(false, first.Current.IsOffscreen);
+        Equal(true, last.Current.IsOffscreen);
+        Equal(true, grid.FindAll(TreeScope.Children, System.Windows.Automation.Condition.TrueCondition).Count <= baseline + 1);
     }
 
     private static void RunSelectionClient(AutomationElement grid, string stage)

@@ -34,7 +34,7 @@ public sealed partial class FastDataGrid
     public event EventHandler<FastDataGridSortFailedEventArgs>? SortFailed;
 
     internal int SourceIndex(int view) => view < 0 ? -1 : rowOrder?.SourceAt(view) ?? view;
-    private int ViewIndex(int source) => source < 0 ? -1 : rowOrder?.ViewOf(source) ?? source;
+    internal int ViewIndex(int source) => source < 0 ? -1 : rowOrder?.ViewOf(source) ?? source;
 
     public Task<bool> SortAsync(FastDataGridColumn column, ListSortDirection direction,
         CancellationToken cancellationToken = default) =>
