@@ -118,6 +118,7 @@ public sealed class FastDataGrid : Decorator
         subscribedSource = source as INotifyCollectionChanged;
         if (subscribedSource is not null)
             CollectionChangedEventManager.AddHandler(subscribedSource, SourceChanged);
+        surface.ClearSelectionPreview();
         InvalidateIdentity();
         ScrollToOffsets(0, 0);
         Refresh();
@@ -132,6 +133,7 @@ public sealed class FastDataGrid : Decorator
             !source.GetType().GetInterfaces().Any(type => type.IsGenericType &&
                 type.GetGenericTypeDefinition() == typeof(IReadOnlyList<>)))
             items = IndexedItems.Create(source);
+        surface.ClearSelectionPreview();
         InvalidateIdentity();
         Refresh();
     }

@@ -17,6 +17,7 @@ internal sealed class GridSurface : FrameworkElement, IScrollInfo
     private RenderStyle? previousStyle;
     private readonly Dictionary<(string Text, double Width, bool Header), DrawingGroup> textCache = new();
     private bool drawQueued;
+    private SelectionPreview? selectionPreview;
 
     internal GridSurface(FastDataGrid grid)
     {
@@ -195,12 +196,25 @@ internal sealed class GridSurface : FrameworkElement, IScrollInfo
 
     private void DrawBody(DrawingContext context, RenderStyle style)
     {
+        if (selectionPreview is { } preview) preview.BodyDraws++;
         var region = new Rect(0, HeaderHeight, ViewportWidth, ViewportHeight);
         context.DrawRectangle(style.Palette.Background, null, region);
         var rows = VisibleRows;
         var columns = VisibleColumns;
         if (IsLoaded) grid.ObserveRows(rows);
         context.PushClip(new RectangleGeometry(region));
+        if (selectionPreview is { } selection)
+        {
+            if (selection.Background is { } background)
+            {
+                DrawRetainedSelection(selection, background);
+                context.DrawDrawing(background);
+            }
+            else
+            {
+                DrawSelection(context, selection.Row);
+            }
+        }
         for (var row = rows.Start; row < rows.End; row++)
         {
             var item = grid.Row(row);
@@ -222,6 +236,48 @@ internal sealed class GridSurface : FrameworkElement, IScrollInfo
             }
         }
         context.Pop();
+    }
+
+    internal SelectionPreview EnableSelectionPreview(bool retainBackground)
+    {
+        VerifyAccess();
+        selectionPreview = new SelectionPreview(retainBackground);
+        RequestDraw();
+        return selectionPreview;
+    }
+
+    internal void SetSelectionPreviewRow(int row)
+    {
+        VerifyAccess();
+        if (row < -1 || row >= grid.RowCount) throw new ArgumentOutOfRangeException(nameof(row));
+        var selection = selectionPreview ?? throw new InvalidOperationException("Selection preview is disabled.");
+        if (selection.Row == row) return;
+        selection.Row = row;
+        if (selection.Background is { } background)
+            DrawRetainedSelection(selection, background);
+        else
+            RequestDraw();
+    }
+
+    internal void ClearSelectionPreview()
+    {
+        if (selectionPreview is { } selection) selection.Row = -1;
+    }
+
+    private void DrawRetainedSelection(SelectionPreview selection, DrawingGroup background)
+    {
+        using var context = background.Open();
+        DrawSelection(context, selection.Row);
+    }
+
+    private void DrawSelection(DrawingContext context, int row)
+    {
+        var rows = VisibleRows;
+        if (row < rows.Start || row >= rows.End) return;
+        var top = HeaderHeight + row * grid.RowHeight - VerticalOffset;
+        var bottom = Math.Min(top + grid.RowHeight, HeaderHeight + ViewportHeight);
+        top = Math.Max(top, HeaderHeight);
+        context.DrawRectangle(SelectionPreview.Brush, null, new Rect(0, top, ViewportWidth, bottom - top));
     }
 
     private void DrawHeader(DrawingContext context, RenderStyle style)
@@ -256,6 +312,7 @@ internal sealed class GridSurface : FrameworkElement, IScrollInfo
         var key = (text, width, isHeader);
         if (!textCache.TryGetValue(key, out var drawing))
         {
+            if (selectionPreview is { } preview) preview.TextFormats++;
             var face = isHeader
                 ? new Typeface(style.Face.FontFamily, style.Face.Style, FontWeights.SemiBold, style.Face.Stretch)
                 : style.Face;
@@ -311,6 +368,22 @@ internal sealed class GridSurface : FrameworkElement, IScrollInfo
 
     private sealed record RenderStyle(Typeface Face, CultureInfo Culture, FlowDirection Direction, double Size,
         Brush Foreground, GridPalette Palette, double PixelsPerDip, TextFormattingMode FormattingMode);
+}
+
+internal sealed class SelectionPreview(bool retainBackground)
+{
+    internal static SolidColorBrush Brush { get; } = CreateBrush();
+    internal DrawingGroup? Background { get; } = retainBackground ? new DrawingGroup() : null;
+    internal int Row { get; set; } = -1;
+    internal int BodyDraws { get; set; }
+    internal int TextFormats { get; set; }
+
+    private static SolidColorBrush CreateBrush()
+    {
+        var brush = new SolidColorBrush(Color.FromArgb(70, 91, 151, 227));
+        brush.Freeze();
+        return brush;
+    }
 }
 
 

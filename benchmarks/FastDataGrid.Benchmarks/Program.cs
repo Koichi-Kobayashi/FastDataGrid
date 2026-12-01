@@ -26,6 +26,7 @@ internal static class Program
                     RunWorker(Enum.Parse<GridKind>(kind), int.Parse(count), int.Parse(repeats), int.Parse(frames),
                         int.Parse(columns), bool.Parse(uia), path),
                 ["--uia-client", var handle, var stop, var result] => RunClient(long.Parse(handle), stop, result),
+                ["--selection-preview", var output] => SelectionPreviewBenchmark.Run(output),
                 _ => RunMatrix(args)
             };
         }
@@ -37,6 +38,7 @@ internal static class Program
         if (args is ["--help"])
         {
             Console.WriteLine("Usage: FastDataGrid.Benchmarks [output.json] [counts] [warm-trials] [scroll-frames] [columns] [kinds] [uia:true|false]");
+            Console.WriteLine("       FastDataGrid.Benchmarks --selection-preview output.json");
             return 0;
         }
         var output = Path.GetFullPath(args.ElementAtOrDefault(0) ?? "artifacts/benchmark.json");

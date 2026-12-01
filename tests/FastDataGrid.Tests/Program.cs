@@ -39,6 +39,7 @@ internal static class Program
             {
                 Geometry();
                 await WindowTests();
+                await SelectionPreviewTests();
                 await Lifecycle();
                 Console.WriteLine($"PASS: {checks} assertions in STA host, plus external UIA assertions.");
                 app.Shutdown(0);
@@ -161,6 +162,65 @@ internal static class Program
                 await Paint(() => grid.ItemsSource = replacement);
                 Equal(0, grid.RowCount);
             }
+        }
+        finally { window.Close(); }
+    }
+
+    private static async Task SelectionPreviewTests()
+    {
+        var items = new ObservableCollection<string>(Enumerable.Repeat("髙橋 𠮷野 👩‍💻", 40));
+        var grid = new FastDataGrid { ItemsSource = items };
+        grid.SetValue(Control.ForegroundProperty, new SolidColorBrush(Colors.Black));
+        var valueReads = 0;
+        grid.Columns.Add(new FastDataGridTextColumn
+        {
+            Header = "名前", Width = 600,
+            ValueSelector = item => { valueReads++; return item; }
+        });
+        var window = new Window { Width = 460, Height = 270, Content = grid };
+        var surface = grid.Surface;
+        var preview = surface.EnableSelectionPreview(retainBackground: true);
+        try
+        {
+            await Paint(window.Show);
+            var unselected = Capture(surface);
+            var formats = preview.TextFormats;
+            var bodyDraws = preview.BodyDraws;
+            var reads = valueReads;
+            var visuals = Comparison.VisualCount(grid);
+            Equal(true, formats > 0);
+            await Paint(() => surface.SetSelectionPreviewRow(0));
+            var selected = Capture(surface);
+            Equal(false, unselected.SequenceEqual(selected));
+            Equal(bodyDraws, preview.BodyDraws);
+            Equal(formats, preview.TextFormats);
+            Equal(reads, valueReads);
+            Equal(visuals, Comparison.VisualCount(grid));
+
+            await Paint(() => grid.ScrollToOffsets(40, 140));
+            Equal(true, preview.BodyDraws > bodyDraws);
+            var scrolled = Capture(surface);
+            bodyDraws = preview.BodyDraws;
+            await Paint(() => surface.SetSelectionPreviewRow(10));
+            Equal(false, scrolled.SequenceEqual(Capture(surface)));
+            Equal(bodyDraws, preview.BodyDraws);
+            await Paint(() => surface.SetSelectionPreviewRow(-1));
+            Equal(true, scrolled.SequenceEqual(Capture(surface)));
+
+            await Paint(() => grid.ScrollToOffsets(0, 0));
+            await Paint(() => surface.SetSelectionPreviewRow(0));
+            await Paint(() => items.Insert(0, items[0]));
+            Equal(-1, preview.Row);
+            Equal(true, unselected.SequenceEqual(Capture(surface)));
+
+            var baseline = surface.EnableSelectionPreview(retainBackground: false);
+            await Paint(() => { });
+            formats = baseline.TextFormats;
+            bodyDraws = baseline.BodyDraws;
+            await Paint(() => surface.SetSelectionPreviewRow(0));
+            Equal(true, selected.SequenceEqual(Capture(surface)));
+            Equal(true, baseline.BodyDraws > bodyDraws);
+            Equal(true, baseline.TextFormats > formats);
         }
         finally { window.Close(); }
     }
