@@ -1,0 +1,185 @@
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
+
+namespace FastDataGrid;
+
+internal sealed class FastDataGridAutomationPeer(FastDataGrid grid)
+    : FrameworkElementAutomationPeer(grid), IGridProvider
+{
+    private Dictionary<(int Row, int Column), GridPartPeer> parts = [];
+    private long revision = -1;
+    private IndexRange rows;
+    private IndexRange columns;
+
+    internal FastDataGrid Grid => grid;
+    protected override string GetClassNameCore() => nameof(FastDataGrid);
+    protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.DataGrid;
+    public override object? GetPattern(PatternInterface patternInterface) =>
+        patternInterface == PatternInterface.Grid ? this : base.GetPattern(patternInterface);
+    int IGridProvider.RowCount => grid.RowCount;
+    int IGridProvider.ColumnCount => grid.Columns.Count;
+
+    IRawElementProviderSimple IGridProvider.GetItem(int row, int column)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(row);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(row, grid.RowCount);
+        ArgumentOutOfRangeException.ThrowIfNegative(column);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(column, grid.Columns.Count);
+        var visibleRows = grid.Surface.VisibleRows;
+        var visibleColumns = grid.Surface.VisibleColumns;
+        if (row < visibleRows.Start || row >= visibleRows.End ||
+            column < visibleColumns.Start || column >= visibleColumns.End)
+        {
+            grid.ScrollIntoView(row, column);
+            grid.UpdateLayout();
+        }
+        GetChildren();
+        Part(row, -1).GetChildren();
+        return ProviderFromPeer(Part(row, column));
+    }
+
+    protected override List<AutomationPeer> GetChildrenCore()
+    {
+        UpdateParts();
+        var children = new List<AutomationPeer>();
+        for (var column = columns.Start; column < columns.End; column++)
+            children.Add(Part(-1, column));
+        for (var row = rows.Start; row < rows.End; row++)
+            children.Add(Part(row, -1));
+        return children;
+    }
+
+    internal List<AutomationPeer> Cells(int row)
+    {
+        UpdateParts();
+        var children = new List<AutomationPeer>();
+        if (row >= rows.Start && row < rows.End)
+            for (var column = columns.Start; column < columns.End; column++)
+                children.Add(Part(row, column));
+        return children;
+    }
+
+    private GridPartPeer Part(int row, int column)
+    {
+        UpdateParts();
+        var key = (row, column);
+        if (parts.TryGetValue(key, out var peer)) return peer;
+        peer = column >= 0 && row >= 0
+            ? new GridCellPeer(this, row, column, revision)
+            : new GridPartPeer(this, row, column, revision);
+        if ((row < 0 || row >= rows.Start && row < rows.End) &&
+            (column < 0 || column >= columns.Start && column < columns.End))
+            parts.Add(key, peer);
+        return peer;
+    }
+
+    internal void ResetViewport()
+    {
+        // WPF owns the cached child list. Leave viewport peers lazy when no provider is active.
+        if (revision == grid.Revision && rows == grid.Surface.VisibleRows && columns == grid.Surface.VisibleColumns)
+            return;
+        foreach (var part in parts.Values)
+            if (part.IsRow) part.ResetChildrenCache();
+        ResetChildrenCache();
+    }
+
+    private void UpdateParts()
+    {
+        var nextRows = grid.Surface.VisibleRows;
+        var nextColumns = grid.Surface.VisibleColumns;
+        if (revision == grid.Revision && rows == nextRows && columns == nextColumns) return;
+        var retained = new Dictionary<(int, int), GridPartPeer>();
+        if (revision == grid.Revision)
+            foreach (var (key, peer) in parts)
+            {
+                if ((key.Row < 0 || key.Row >= nextRows.Start && key.Row < nextRows.End) &&
+                    (key.Column < 0 || key.Column >= nextColumns.Start && key.Column < nextColumns.End))
+                    retained.Add(key, peer);
+            }
+        parts = retained;
+        revision = grid.Revision;
+        rows = nextRows;
+        columns = nextColumns;
+    }
+
+    private class GridPartPeer(FastDataGridAutomationPeer owner, int row, int column, long revision) : AutomationPeer
+    {
+        protected FastDataGridAutomationPeer Owner => owner;
+        protected FastDataGrid Grid => owner.Grid;
+        protected int RowIndex => row;
+        protected int ColumnIndex => column;
+        internal bool IsRow => column < 0;
+        protected void CheckAvailable()
+        {
+            if (Grid.Revision != revision) throw new ElementNotAvailableException();
+        }
+
+        private string RowId => Grid.RowAutomationIdSelector?.Invoke(Grid.Row(row)) is { Length: > 0 } id
+            ? "row-key/" + Uri.EscapeDataString(id) : $"row/{row}";
+        private string ColumnId => Grid.Columns[column].AutomationId is { Length: > 0 } id
+            ? "column-key/" + Uri.EscapeDataString(id) : $"column/{column}";
+
+        protected override string GetAutomationIdCore()
+        {
+            CheckAvailable();
+            return row < 0 ? ColumnId : IsRow ? RowId : $"{RowId}/{ColumnId}";
+        }
+        protected override string GetNameCore()
+        {
+            CheckAvailable();
+            if (row < 0) return Grid.Columns[column].Header;
+            if (!IsRow) return Grid.CellText(row, column);
+            return string.Format(Grid.Culture, Grid.Culture.TwoLetterISOLanguageName == "ja" ? "行 {0}" : "Row {0}", row + 1);
+        }
+
+        protected override AutomationControlType GetAutomationControlTypeCore() =>
+            row < 0 ? AutomationControlType.HeaderItem : IsRow ? AutomationControlType.DataItem : AutomationControlType.Text;
+        protected override string GetClassNameCore() =>
+            row < 0 ? "FastDataGridColumnHeader" : IsRow ? "FastDataGridRow" : "FastDataGridCell";
+        protected override Rect GetBoundingRectangleCore()
+        {
+            CheckAvailable();
+            return Grid.Surface.Bounds(row, column);
+        }
+        protected override bool IsOffscreenCore() => GetBoundingRectangleCore().IsEmpty;
+        protected override Point GetClickablePointCore() => new(double.NaN, double.NaN);
+        protected override List<AutomationPeer>? GetChildrenCore()
+        {
+            return IsRow && Grid.Revision == revision ? owner.Cells(row) : null;
+        }
+        protected override bool IsContentElementCore() => row >= 0;
+        protected override bool IsControlElementCore() => true;
+        protected override bool IsEnabledCore() => Grid.IsEnabled;
+        protected override bool IsKeyboardFocusableCore() => false;
+        protected override bool HasKeyboardFocusCore() => false;
+        protected override bool IsPasswordCore() => false;
+        protected override bool IsRequiredForFormCore() => false;
+        protected override void SetFocusCore() => throw new InvalidOperationException();
+        protected override string GetAcceleratorKeyCore() => "";
+        protected override string GetAccessKeyCore() => "";
+        protected override string GetHelpTextCore() => "";
+        protected override string GetItemStatusCore() => "";
+        protected override string GetItemTypeCore() => "";
+        protected override AutomationPeer? GetLabeledByCore() => null;
+        protected override AutomationOrientation GetOrientationCore() => AutomationOrientation.None;
+        public override object? GetPattern(PatternInterface patternInterface) => null;
+    }
+
+    private sealed class GridCellPeer(FastDataGridAutomationPeer owner, int row, int column, long revision)
+        : GridPartPeer(owner, row, column, revision), IGridItemProvider
+    {
+        public override object? GetPattern(PatternInterface patternInterface) =>
+            patternInterface == PatternInterface.GridItem ? this : base.GetPattern(patternInterface);
+
+        int IGridItemProvider.Row { get { CheckAvailable(); return RowIndex; } }
+        int IGridItemProvider.Column { get { CheckAvailable(); return ColumnIndex; } }
+        int IGridItemProvider.RowSpan => 1;
+        int IGridItemProvider.ColumnSpan => 1;
+        IRawElementProviderSimple IGridItemProvider.ContainingGrid => ProviderFromPeer(Owner);
+    }
+}
+
+
+

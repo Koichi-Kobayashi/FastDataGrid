@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <ApplicationManifest>../../shared/app.manifest</ApplicationManifest>
+    <DisableWinExeOutputInference>true</DisableWinExeOutputInference>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/FastDataGrid/FastDataGrid.csproj" />
+    <Compile Include="../../shared/Comparison.cs" Link="Comparison.cs" />
+  </ItemGroup>
+</Project>
+

@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="src/FastDataGrid/FastDataGrid.csproj" />
+  <Project Path="samples/FastDataGrid.Gallery/FastDataGrid.Gallery.csproj" />
+  <Project Path="benchmarks/FastDataGrid.Benchmarks/FastDataGrid.Benchmarks.csproj" />
+  <Project Path="tests/FastDataGrid.Tests/FastDataGrid.Tests.csproj" />
+</Solution>

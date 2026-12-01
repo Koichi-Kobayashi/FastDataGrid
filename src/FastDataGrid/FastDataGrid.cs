@@ -1,0 +1,255 @@
+using System.Collections;
+using System.Collections.ObjectModel;
+using System.Collections.Specialized;
+using System.ComponentModel;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Automation.Peers;
+using System.Windows.Controls;
+using System.Windows.Input;
+
+namespace FastDataGrid;
+
+public readonly record struct FastDataGridHit(int Row, int Column);
+
+public sealed class FastDataGrid : Decorator
+{
+    private IIndexedItems items = IndexedItems.Create(null);
+    private readonly HashSet<FastDataGridColumn> observedColumns = [];
+    private readonly HashSet<INotifyPropertyChanged> observedRows = new(ReferenceEqualityComparer.Instance);
+    private readonly GridSurface surface;
+    private readonly ScrollViewer scroll;
+    internal ColumnLayout Layout { get; } = new();
+    internal long Revision { get; private set; }
+
+    public static readonly DependencyProperty ItemsSourceProperty = DependencyProperty.Register(
+        nameof(ItemsSource), typeof(IEnumerable), typeof(FastDataGrid),
+        new FrameworkPropertyMetadata(null, (sender, e) => ((FastDataGrid)sender).ChangeSource((IEnumerable?)e.NewValue)));
+    public static readonly DependencyProperty RowHeightProperty = DependencyProperty.Register(
+        nameof(RowHeight), typeof(double), typeof(FastDataGrid),
+        new FrameworkPropertyMetadata(28d, (sender, _) => ((FastDataGrid)sender).Refresh()),
+        value => value is double height && double.IsFinite(height) && height >= 1 && height <= 1_000_000);
+    public static readonly DependencyProperty RowAutomationIdSelectorProperty = DependencyProperty.Register(
+        nameof(RowAutomationIdSelector), typeof(Func<object?, string?>), typeof(FastDataGrid),
+        new FrameworkPropertyMetadata(null, (sender, _) => ((FastDataGrid)sender).InvalidateIdentity()));
+
+    public IEnumerable? ItemsSource { get => (IEnumerable?)GetValue(ItemsSourceProperty); set => SetValue(ItemsSourceProperty, value); }
+    public double RowHeight { get => (double)GetValue(RowHeightProperty); set => SetValue(RowHeightProperty, value); }
+    public Func<object?, string?>? RowAutomationIdSelector
+    {
+        get => (Func<object?, string?>?)GetValue(RowAutomationIdSelectorProperty);
+        set => SetValue(RowAutomationIdSelectorProperty, value);
+    }
+    public ObservableCollection<FastDataGridColumn> Columns { get; } = [];
+    public int RowCount => items.Count;
+    public double HorizontalOffset => surface.HorizontalOffset;
+    public double VerticalOffset => surface.VerticalOffset;
+
+    public FastDataGrid()
+    {
+        Focusable = true;
+        ClipToBounds = true;
+        surface = new(this);
+        scroll = new()
+        {
+            CanContentScroll = true, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = surface, Focusable = false
+        };
+        Child = scroll;
+        Columns.CollectionChanged += ColumnsChanged;
+        Loaded += (_, _) => Refresh();
+        Unloaded += (_, _) => ObserveRows(new(0, 0));
+    }
+
+    internal bool LayeredDrawing { get => surface.LayeredDrawing; set => surface.LayeredDrawing = value; }
+    internal GridSurface Surface => surface;
+    internal object? Row(int index) => items[index];
+    internal CultureInfo Culture
+    {
+        get
+        {
+            try { return Language.GetSpecificCulture(); }
+            catch (InvalidOperationException) { return CultureInfo.CurrentCulture; }
+        }
+    }
+    internal string CellText(int row, int column)
+    {
+        var definition = Columns[column];
+        return definition is FastDataGridImageColumn image ? image.ImageName : definition.Text(Row(row), Culture);
+    }
+
+    public void ScrollToOffsets(double horizontal, double vertical)
+    {
+        if (!double.IsNaN(horizontal)) surface.SetHorizontalOffset(horizontal);
+        if (!double.IsNaN(vertical)) surface.SetVerticalOffset(vertical);
+    }
+
+    public void ScrollIntoView(int rowIndex, int? columnIndex = null)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(rowIndex);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(rowIndex, RowCount);
+        if (columnIndex is int column)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(column);
+            ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(column, Columns.Count);
+            surface.SetHorizontalOffset(Reveal(Layout.Start(column), Columns[column].Width,
+                HorizontalOffset, surface.ViewportWidth));
+        }
+        surface.SetVerticalOffset(Reveal(rowIndex * RowHeight, RowHeight, VerticalOffset, surface.ViewportHeight));
+    }
+
+    private static double Reveal(double start, double length, double offset, double viewport)
+    {
+        if (start < offset || length > viewport) return start;
+        return Math.Max(offset, start + length - viewport);
+    }
+
+    public FastDataGridHit? HitTestCell(Point position)
+    {
+        var surfacePoint = TranslatePoint(position, surface);
+        return surface.Hit(surfacePoint);
+    }
+
+    private void ChangeSource(IEnumerable? source)
+    {
+        if (subscribedSource is not null)
+            CollectionChangedEventManager.RemoveHandler(subscribedSource, SourceChanged);
+        items = IndexedItems.Create(source);
+        subscribedSource = source as INotifyCollectionChanged;
+        if (subscribedSource is not null)
+            CollectionChangedEventManager.AddHandler(subscribedSource, SourceChanged);
+        InvalidateIdentity();
+        ScrollToOffsets(0, 0);
+        Refresh();
+    }
+
+    private INotifyCollectionChanged? subscribedSource;
+
+    private void SourceChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        VerifyAccess();
+        if (ItemsSource is not IList && ItemsSource is { } source &&
+            !source.GetType().GetInterfaces().Any(type => type.IsGenericType &&
+                type.GetGenericTypeDefinition() == typeof(IReadOnlyList<>)))
+            items = IndexedItems.Create(source);
+        InvalidateIdentity();
+        Refresh();
+    }
+
+    private void ColumnsChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (e.Action == NotifyCollectionChangedAction.Reset)
+        {
+            foreach (var column in observedColumns)
+                PropertyChangedEventManager.RemoveHandler(column, ColumnChanged, "");
+            observedColumns.Clear();
+            foreach (var column in Columns) ObserveColumn(column);
+        }
+        else if (e.Action != NotifyCollectionChangedAction.Move)
+        {
+            if (e.OldItems is { } removed)
+                foreach (FastDataGridColumn column in removed)
+                    if (!Columns.Contains(column) && observedColumns.Remove(column))
+                        PropertyChangedEventManager.RemoveHandler(column, ColumnChanged, "");
+            if (e.NewItems is { } added)
+                foreach (FastDataGridColumn column in added) ObserveColumn(column);
+        }
+
+        if (e.Action == NotifyCollectionChangedAction.Add &&
+            e.NewItems is { Count: 1 } && e.NewStartingIndex == Columns.Count - 1)
+            Layout.Append(Columns[^1].Width);
+        else
+            Layout.Reset(Columns);
+        InvalidateIdentity();
+        Refresh();
+    }
+
+    private void ObserveColumn(FastDataGridColumn column)
+    {
+        if (observedColumns.Add(column))
+            PropertyChangedEventManager.AddHandler(column, ColumnChanged, "");
+    }
+
+    private void ColumnChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(FastDataGridColumn.Width)) Layout.Reset(Columns);
+        if (e.PropertyName == nameof(FastDataGridColumn.AutomationId)) InvalidateIdentity();
+        Refresh();
+    }
+
+    private void Refresh() => surface.RefreshMetrics();
+    private void InvalidateIdentity()
+    {
+        Revision++;
+        AutomationViewportChanged();
+    }
+
+    internal void AutomationViewportChanged()
+    {
+        if (UIElementAutomationPeer.FromElement(this) is FastDataGridAutomationPeer peer) peer.ResetViewport();
+    }
+
+    internal void ObserveRows(IndexRange range)
+    {
+        if (range.Start == range.End)
+        {
+            foreach (var item in observedRows) PropertyChangedEventManager.RemoveHandler(item, ItemChanged, "");
+            observedRows.Clear();
+            return;
+        }
+
+        nextObservedRows.Clear();
+        for (var row = range.Start; row < range.End; row++)
+            if (Row(row) is INotifyPropertyChanged item) nextObservedRows.Add(item);
+        foreach (var item in observedRows)
+            if (!nextObservedRows.Contains(item)) PropertyChangedEventManager.RemoveHandler(item, ItemChanged, "");
+        foreach (var item in nextObservedRows)
+            if (observedRows.Add(item)) PropertyChangedEventManager.AddHandler(item, ItemChanged, "");
+        observedRows.RemoveWhere(IsOutsideViewport);
+        nextObservedRows.Clear();
+    }
+
+    private readonly HashSet<INotifyPropertyChanged> nextObservedRows = new(ReferenceEqualityComparer.Instance);
+    private bool IsOutsideViewport(INotifyPropertyChanged item) => !nextObservedRows.Contains(item);
+    private void ItemChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.InvokeAsync(surface.RequestDraw);
+            return;
+        }
+        surface.RequestDraw();
+    }
+
+    protected override AutomationPeer OnCreateAutomationPeer() => new FastDataGridAutomationPeer(this);
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (e.Handled || Keyboard.Modifiers != ModifierKeys.None) return;
+        switch (e.Key)
+        {
+            case Key.Up: surface.LineUp(); break;
+            case Key.Down: surface.LineDown(); break;
+            case Key.Left: surface.LineLeft(); break;
+            case Key.Right: surface.LineRight(); break;
+            case Key.PageUp: surface.PageUp(); break;
+            case Key.PageDown: surface.PageDown(); break;
+            case Key.Home: surface.SetVerticalOffset(0); break;
+            case Key.End: surface.SetVerticalOffset(double.PositiveInfinity); break;
+            default: return;
+        }
+        e.Handled = true;
+    }
+
+    protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
+    {
+        base.OnMouseLeftButtonDown(e);
+        if (HitTestCell(e.GetPosition(this)) is not null) Focus();
+    }
+}
+
+
+
+
+

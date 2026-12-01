@@ -1,0 +1,317 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+
+namespace FastDataGrid;
+
+internal sealed class GridSurface : FrameworkElement, IScrollInfo
+{
+    internal const double HeaderHeight = 32;
+    private readonly FastDataGrid grid;
+    private readonly DrawingVisual header = new();
+    private readonly DrawingVisual body = new();
+    private bool layered;
+    private RenderStyle? previousStyle;
+    private readonly Dictionary<(string Text, double Width, bool Header), DrawingGroup> textCache = new();
+    private bool drawQueued;
+
+    internal GridSurface(FastDataGrid grid)
+    {
+        this.grid = grid;
+        ClipToBounds = true;
+    }
+
+    internal bool LayeredDrawing
+    {
+        get => layered;
+        set
+        {
+            if (layered == value) return;
+            layered = value;
+            if (value) { AddVisualChild(body); AddVisualChild(header); }
+            else { RemoveVisualChild(body); RemoveVisualChild(header); }
+            RequestDraw();
+        }
+    }
+
+    protected override int VisualChildrenCount => layered ? 2 : 0;
+    protected override Visual GetVisualChild(int index) => layered switch
+    {
+        true when index == 0 => body,
+        true when index == 1 => header,
+        _ => throw new ArgumentOutOfRangeException(nameof(index))
+    };
+
+    internal IndexRange VisibleRows => IndexRange.Rows(grid.RowCount, VerticalOffset, ViewportHeight, grid.RowHeight);
+    internal IndexRange VisibleColumns => grid.Layout.Visible(HorizontalOffset, ViewportWidth);
+
+    public bool CanHorizontallyScroll { get; set; }
+    public bool CanVerticallyScroll { get; set; }
+    public ScrollViewer? ScrollOwner { get; set; }
+    public double ExtentWidth => grid.Layout.Extent;
+    public double ExtentHeight => grid.RowCount * grid.RowHeight;
+    public double ViewportWidth { get; private set; }
+    public double ViewportHeight { get; private set; }
+    public double HorizontalOffset { get; private set; }
+    public double VerticalOffset { get; private set; }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        var width = double.IsFinite(availableSize.Width) ? availableSize.Width : Math.Min(720, ExtentWidth);
+        var height = double.IsFinite(availableSize.Height) ? availableSize.Height : Math.Min(480, ExtentHeight + HeaderHeight);
+        SetViewport(new(width, height));
+        return new(width, height);
+    }
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        SetViewport(finalSize);
+        return finalSize;
+    }
+
+    private void SetViewport(Size size)
+    {
+        var height = Math.Max(0, size.Height - HeaderHeight);
+        if (ViewportWidth == size.Width && ViewportHeight == height) return;
+        ViewportWidth = size.Width;
+        ViewportHeight = height;
+        grid.AutomationViewportChanged();
+        RefreshMetrics();
+    }
+
+    internal void RefreshMetrics()
+    {
+        SetOffsets(HorizontalOffset, VerticalOffset);
+        ScrollOwner?.InvalidateScrollInfo();
+        RequestDraw();
+    }
+
+    public void SetHorizontalOffset(double offset) => SetOffsets(offset, VerticalOffset);
+    public void SetVerticalOffset(double offset) => SetOffsets(HorizontalOffset, offset);
+
+    private void SetOffsets(double horizontal, double vertical)
+    {
+        horizontal = Math.Clamp(horizontal, 0, Math.Max(0, ExtentWidth - ViewportWidth));
+        vertical = Math.Clamp(vertical, 0, Math.Max(0, ExtentHeight - ViewportHeight));
+        if (double.IsNaN(horizontal) || double.IsNaN(vertical)) throw new ArgumentOutOfRangeException();
+        if (HorizontalOffset == horizontal && VerticalOffset == vertical) return;
+        HorizontalOffset = horizontal;
+        VerticalOffset = vertical;
+        grid.AutomationViewportChanged();
+        ScrollOwner?.InvalidateScrollInfo();
+        RequestDraw();
+    }
+
+    public void LineUp() => SetVerticalOffset(VerticalOffset - grid.RowHeight);
+    public void LineDown() => SetVerticalOffset(VerticalOffset + grid.RowHeight);
+    public void LineLeft() => SetHorizontalOffset(HorizontalOffset - 32);
+    public void LineRight() => SetHorizontalOffset(HorizontalOffset + 32);
+    public void MouseWheelUp() => Wheel(-1);
+    public void MouseWheelDown() => Wheel(1);
+    private void Wheel(int direction)
+    {
+        var lines = SystemParameters.WheelScrollLines;
+        SetVerticalOffset(VerticalOffset + direction * (lines < 0 ? ViewportHeight : lines * grid.RowHeight));
+    }
+    public void MouseWheelLeft() => SetHorizontalOffset(HorizontalOffset - 96);
+    public void MouseWheelRight() => SetHorizontalOffset(HorizontalOffset + 96);
+    public void PageUp() => SetVerticalOffset(VerticalOffset - ViewportHeight);
+    public void PageDown() => SetVerticalOffset(VerticalOffset + ViewportHeight);
+    public void PageLeft() => SetHorizontalOffset(HorizontalOffset - ViewportWidth);
+    public void PageRight() => SetHorizontalOffset(HorizontalOffset + ViewportWidth);
+    public Rect MakeVisible(Visual visual, Rect rectangle) => visual == this
+        ? Rect.Intersect(rectangle, new Rect(RenderSize)) : Rect.Empty;
+
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    {
+        base.OnDpiChanged(oldDpi, newDpi);
+        RequestDraw();
+    }
+
+    protected override void OnPropertyChanged(DependencyPropertyChangedEventArgs e)
+    {
+        base.OnPropertyChanged(e);
+        if (e.Property == Control.ForegroundProperty || e.Property == Control.FontFamilyProperty ||
+            e.Property == Control.FontSizeProperty || e.Property == Control.FontWeightProperty ||
+            e.Property == Control.FontStyleProperty || e.Property == Control.FontStretchProperty ||
+            e.Property == LanguageProperty || e.Property == FlowDirectionProperty ||
+            e.Property == TextOptions.TextFormattingModeProperty)
+            RequestDraw();
+    }
+
+    internal void RequestDraw()
+    {
+        if (!layered)
+        {
+            InvalidateVisual();
+            return;
+        }
+        if (drawQueued) return;
+        drawQueued = true;
+        Dispatcher.InvokeAsync(() =>
+        {
+            drawQueued = false;
+            if (layered && IsLoaded) DrawLayers();
+        }, System.Windows.Threading.DispatcherPriority.Render);
+    }
+
+    protected override void OnRender(DrawingContext context)
+    {
+        if (layered)
+        {
+            DrawLayers();
+            return;
+        }
+        var style = GetStyle();
+        DrawBody(context, style);
+        DrawHeader(context, style);
+    }
+
+    private void DrawLayers()
+    {
+        var style = GetStyle();
+        using (var context = body.RenderOpen()) DrawBody(context, style);
+        using (var context = header.RenderOpen()) DrawHeader(context, style);
+    }
+
+    private RenderStyle GetStyle()
+    {
+        var style = new RenderStyle(new Typeface(
+            (FontFamily)GetValue(Control.FontFamilyProperty), (FontStyle)GetValue(Control.FontStyleProperty),
+            (FontWeight)GetValue(Control.FontWeightProperty), (FontStretch)GetValue(Control.FontStretchProperty)),
+            grid.Culture, FlowDirection, (double)GetValue(Control.FontSizeProperty),
+            (Brush?)GetValue(Control.ForegroundProperty) ?? Brushes.Transparent, GetValue(PaletteProperty) as GridPalette ?? GridPalette.Light,
+            VisualTreeHelper.GetDpi(this).PixelsPerDip, TextOptions.GetTextFormattingMode(this));
+        if (style != previousStyle)
+        {
+            textCache.Clear();
+            previousStyle = style;
+        }
+        return style;
+    }
+
+    private void DrawBody(DrawingContext context, RenderStyle style)
+    {
+        var region = new Rect(0, HeaderHeight, ViewportWidth, ViewportHeight);
+        context.DrawRectangle(style.Palette.Background, null, region);
+        var rows = VisibleRows;
+        var columns = VisibleColumns;
+        if (IsLoaded) grid.ObserveRows(rows);
+        context.PushClip(new RectangleGeometry(region));
+        for (var row = rows.Start; row < rows.End; row++)
+        {
+            var item = grid.Row(row);
+            var y = HeaderHeight + row * grid.RowHeight - VerticalOffset;
+            for (var column = columns.Start; column < columns.End; column++)
+            {
+                var definition = grid.Columns[column];
+                var x = grid.Layout.Start(column) - HorizontalOffset;
+                if (definition is FastDataGridImageColumn)
+                {
+                    if (definition.Read(item, style.Culture, typeof(ImageSource)) is ImageSource image)
+                        DrawImage(context, image, new Rect(x, y, definition.Width, grid.RowHeight));
+                }
+                else
+                {
+                    DrawText(context, definition.Text(item, style.Culture), x, y,
+                        definition.Width, grid.RowHeight, style, false);
+                }
+            }
+        }
+        context.Pop();
+    }
+
+    private void DrawHeader(DrawingContext context, RenderStyle style)
+    {
+        context.DrawRectangle(style.Palette.Header, null, new Rect(0, 0, ViewportWidth, HeaderHeight));
+        var columns = VisibleColumns;
+        for (var column = columns.Start; column < columns.End; column++)
+        {
+            var x = grid.Layout.Start(column) - HorizontalOffset;
+            var width = grid.Columns[column].Width;
+            DrawText(context, grid.Columns[column].Header, x, 0, width, HeaderHeight, style, true);
+            context.DrawRectangle(style.Palette.Separator, null, new Rect(x + width - 1, 8, 1, 16));
+        }
+        context.DrawRectangle(style.Palette.Separator, null, new Rect(0, HeaderHeight - 1, ViewportWidth, 1));
+    }
+
+    private static void DrawImage(DrawingContext context, ImageSource image, Rect cell)
+    {
+        var size = Math.Min(18, Math.Min(cell.Width - 8, cell.Height - 4));
+        if (size <= 0 || !(image.Width > 0 && image.Height > 0)) return;
+        var scale = size / Math.Max(image.Width, image.Height);
+        var width = image.Width * scale;
+        var height = image.Height * scale;
+        context.DrawImage(image, new Rect(cell.X + (cell.Width - width) / 2, cell.Y + (cell.Height - height) / 2, width, height));
+    }
+
+    private void DrawText(DrawingContext context, string text, double x, double y, double width,
+        double height, RenderStyle style, bool isHeader)
+    {
+        const double padding = 8;
+        if (width <= padding * 2 || string.IsNullOrEmpty(text)) return;
+        var key = (text, width, isHeader);
+        if (!textCache.TryGetValue(key, out var drawing))
+        {
+            var face = isHeader
+                ? new Typeface(style.Face.FontFamily, style.Face.Style, FontWeights.SemiBold, style.Face.Stretch)
+                : style.Face;
+            var formatted = new FormattedText(text, style.Culture, style.Direction, face, style.Size,
+                style.Foreground, null, style.FormattingMode, style.PixelsPerDip)
+            {
+                MaxTextWidth = width - padding * 2, MaxLineCount = 1, Trimming = TextTrimming.CharacterEllipsis
+            };
+            // Retain shaped text, including fallback and bidi, instead of formatting it again on every scroll.
+            drawing = new DrawingGroup();
+            using (var target = drawing.Open()) target.DrawText(formatted, new Point(0, -formatted.Height / 2));
+            if (drawing.CanFreeze && style.Foreground.IsFrozen)
+            {
+                drawing.Freeze();
+                if (text.Length <= 2048)
+                {
+                    if (textCache.Count >= 4096) textCache.Clear();
+                    textCache.Add(key, drawing);
+                }
+            }
+        }
+        context.PushTransform(new TranslateTransform(x + padding, y + height / 2));
+        context.DrawDrawing(drawing);
+        context.Pop();
+    }
+
+    internal FastDataGridHit? Hit(Point point)
+    {
+        if (point.X < 0 || point.X >= ViewportWidth || point.Y < 0 || point.Y >= RenderSize.Height) return null;
+        var column = grid.Layout.Hit(point.X + HorizontalOffset);
+        if (column < 0) return null;
+        var row = point.Y < HeaderHeight ? -1 : (long)((point.Y - HeaderHeight + VerticalOffset) / grid.RowHeight);
+        return row >= grid.RowCount && row >= 0 ? null : new((int)row, column);
+    }
+
+    internal Rect Bounds(int row, int column)
+    {
+        var x = column < 0 ? 0 : grid.Layout.Start(column) - HorizontalOffset;
+        var width = column < 0 ? ViewportWidth : grid.Columns[column].Width;
+        var y = row < 0 ? 0 : HeaderHeight + row * grid.RowHeight - VerticalOffset;
+        var clip = row < 0 ? new Rect(0, 0, ViewportWidth, Math.Min(HeaderHeight, ActualHeight)) :
+            new Rect(0, HeaderHeight, ViewportWidth, ViewportHeight);
+        var bounds = Rect.Intersect(new Rect(x, y, width, row < 0 ? HeaderHeight : grid.RowHeight), clip);
+        if (bounds.IsEmpty || bounds.Width <= 0 || bounds.Height <= 0 || PresentationSource.FromVisual(this) is null)
+            return Rect.Empty;
+        return new Rect(PointToScreen(bounds.TopLeft), PointToScreen(bounds.BottomRight));
+    }
+
+    internal static readonly DependencyProperty PaletteProperty = DependencyProperty.RegisterAttached(
+        "Palette", typeof(GridPalette), typeof(GridSurface),
+        new FrameworkPropertyMetadata(GridPalette.Light, FrameworkPropertyMetadataOptions.Inherits,
+            (sender, _) => (sender as GridSurface)?.RequestDraw()));
+
+    private sealed record RenderStyle(Typeface Face, CultureInfo Culture, FlowDirection Direction, double Size,
+        Brush Foreground, GridPalette Palette, double PixelsPerDip, TextFormattingMode FormattingMode);
+}
+
+
+

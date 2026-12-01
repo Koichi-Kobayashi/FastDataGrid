@@ -1,0 +1,381 @@
+using System.Collections;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.CompilerServices;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using FastDataGrid.Demo;
+
+namespace FastDataGrid.Tests;
+
+internal static class Program
+{
+    private static int checks;
+
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        if (args is ["--gallery", var executable]) return TestGallery(executable);
+        if (args is ["--client", var handle, var stage, var scale])
+        {
+            try { RunClient(long.Parse(handle), stage, double.Parse(scale, System.Globalization.CultureInfo.InvariantCulture)); return 0; }
+            catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
+        }
+
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        app.Startup += async (_, _) =>
+        {
+            try
+            {
+                Geometry();
+                await WindowTests();
+                await Lifecycle();
+                Console.WriteLine($"PASS: {checks} assertions in STA host, plus external UIA assertions.");
+                app.Shutdown(0);
+            }
+            catch (Exception ex) { Console.Error.WriteLine(ex); app.Shutdown(1); }
+        };
+        return app.Run();
+    }
+
+    private static void Geometry()
+    {
+        Equal(new IndexRange(0, 0), IndexRange.Rows(0, 0, 200, 28));
+        Equal(new IndexRange(1, 2), IndexRange.Rows(10, 28, 28, 28));
+        Equal(new IndexRange(0, 2), IndexRange.Rows(10, 27.5, 28, 28));
+        var xaml = """
+            <fast:FastDataGrid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+              xmlns:fast="clr-namespace:FastDataGrid;assembly=FastDataGrid" AutomationProperties.AutomationId="XamlGrid">
+              <fast:FastDataGrid.Columns>
+                <fast:FastDataGridTextColumn Header="Name" Width="125" Binding="{Binding Name}" />
+              </fast:FastDataGrid.Columns>
+            </fast:FastDataGrid>
+            """;
+        var declared = (FastDataGrid)System.Windows.Markup.XamlReader.Parse(xaml);
+        Equal("XamlGrid", AutomationProperties.GetAutomationId(declared));
+        Equal("Name", declared.Columns[0].Binding?.Path.Path);
+        var cols = new ColumnLayout();
+        cols.Reset(new[] { new FastDataGridTextColumn { Width = 100 }, new FastDataGridTextColumn { Width = 150 } });
+        Equal(new IndexRange(0, 1), cols.Visible(0, 100));
+        Equal(new IndexRange(0, 2), cols.Visible(99, 2));
+        Equal(new IndexRange(1, 2), cols.Visible(100, 100));
+        Equal(1, cols.Hit(100));
+        Equal(-1, cols.Hit(250));
+        Equal(new IndexRange(), cols.Visible(0, 0));
+        var first = new FastDataGridTextColumn { Width = 25 };
+        var second = new FastDataGridTextColumn { Width = 75 };
+        declared.Columns.Clear();
+        declared.Columns.Add(first);
+        declared.Columns.Add(second);
+        declared.Columns.Insert(1, first);
+        Equal(125d, declared.Layout.Extent);
+        declared.Columns.Move(2, 0);
+        Equal(75d, declared.Layout.Start(1));
+        declared.Columns.Remove(first);
+        first.Width = 40;
+        Equal(115d, declared.Layout.Extent);
+        declared.Columns[0] = first;
+        Equal(80d, declared.Layout.Extent);
+        declared.Columns.Clear();
+        Equal(0d, declared.Layout.Extent);
+    }
+
+    private static async Task WindowTests()
+    {
+        var items = new VirtualRows();
+        var grid = new FastDataGrid { ItemsSource = items, RowAutomationIdSelector = item => ((Row)item!).Id };
+        AutomationProperties.SetAutomationId(grid, "ProbeGrid");
+        AutomationProperties.SetName(grid, "FastDataGrid external probe");
+        for (var i = 0; i < 400; i++)
+            grid.Columns.Add(new FastDataGridTextColumn { Header = $"Header {i}", AutomationId = $"c{i}",
+                Binding = new Binding(nameof(Row.Name)), Width = 125 });
+        var window = new Window { Width = 560, Height = 330, Content = grid, Title = "FastDataGrid tests" };
+        try
+        {
+            await Paint(() => window.Show());
+            Equal(1_000_000, grid.RowCount);
+            Equal(true, items.Reads is > 0 and < 500);
+            Equal(new FastDataGridHit(-1, 1), grid.HitTestCell(new Point(125, 10)));
+            Equal(new FastDataGridHit(0, 0), grid.HitTestCell(new Point(0, GridSurface.HeaderHeight)));
+            Equal(null, grid.HitTestCell(new Point(-1, 40)));
+            var visuals = Comparison.VisualCount(grid);
+            await External(window, "initial");
+            await Paint(() => grid.ScrollToOffsets(0, 0));
+
+            var readBefore = items.Reads;
+            await Paint(() => grid.ScrollIntoView(999_999, 399));
+            Equal(999_999, grid.Surface.VisibleRows.End - 1);
+            Equal(399, grid.Surface.VisibleColumns.End - 1);
+            Equal(visuals, Comparison.VisualCount(grid));
+            Equal(true, items.Reads - readBefore < 500);
+            await External(window, "scrolled");
+            var offset = grid.VerticalOffset;
+            var wheel = new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, 120)
+            {
+                RoutedEvent = Mouse.MouseWheelEvent
+            };
+            await Paint(() => grid.Surface.RaiseEvent(wheel));
+            Equal(true, grid.VerticalOffset < offset);
+            var home = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(grid),
+                Environment.TickCount, Key.Home) { RoutedEvent = Keyboard.KeyDownEvent };
+            await Paint(() => grid.RaiseEvent(home));
+            Equal(0d, grid.VerticalOffset);
+
+            await Paint(() => window.Width = 750);
+            Equal(true, grid.Surface.ViewportWidth > 650);
+            await Paint(() => grid.Columns[0].Width = 140);
+
+            var row = new Row("stable", "original");
+            var replacement = new ObservableCollection<Row> { row };
+            await Paint(() => grid.ItemsSource = replacement);
+            Equal(1, grid.RowCount);
+            Equal(0d, grid.VerticalOffset);
+            Equal(new FastDataGridHit(-1, 1), grid.HitTestCell(new Point(140, 10)));
+            var initial = Capture(grid);
+            await Paint(() => row.Name = "髙橋 𠮷野 辻󠄀 不︀ 👩‍💻 العربية 結合文字");
+            var unicode = Capture(grid);
+            Equal(false, initial.SequenceEqual(unicode));
+            await Paint(() => GridPalette.SetPalette(grid, GridPalette.Dark));
+            Equal(false, unicode.SequenceEqual(Capture(grid)));
+            await Paint(() => replacement.Insert(0, new Row("inserted", "inserted")));
+            Equal(2, grid.RowCount);
+            await External(window, "replaced");
+            await Paint(() => replacement.RemoveAt(1));
+            Equal(1, grid.RowCount);
+            await Paint(replacement.Clear);
+            Equal(0, grid.RowCount);
+            Equal(null, grid.HitTestCell(new Point(15, 45)));
+            for (var index = 0; index < 16; index++)
+            {
+                await Paint(() => grid.ItemsSource = new[] { row });
+                await Paint(() => grid.ItemsSource = replacement);
+                Equal(0, grid.RowCount);
+            }
+        }
+        finally { window.Close(); }
+    }
+
+    private static async Task Lifecycle()
+    {
+        var retainedSource = new ObservableCollection<Row> { new("live", "live") };
+        var column = new FastDataGridTextColumn { Width = 120 };
+        var references = new List<WeakReference>();
+        for (var i = 0; i < 3; i++) references.Add(await OpenAndClose(retainedSource, column));
+        await Dispatcher.CurrentDispatcher.InvokeAsync(() => { }, DispatcherPriority.SystemIdle);
+        for (var i = 0; i < 3; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+        // WPF can temporarily keep the most recently activated window through its input/COM state.
+        Equal(true, references.Take(2).All(reference => !reference.IsAlive));
+        GC.KeepAlive(retainedSource);
+        GC.KeepAlive(column);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static async Task<WeakReference> OpenAndClose(ObservableCollection<Row> source, FastDataGridColumn column)
+    {
+        var grid = new FastDataGrid { ItemsSource = source };
+        grid.Columns.Add(column);
+        var window = new Window { Width = 350, Height = 220, Content = grid, ShowInTaskbar = false };
+        await Paint(window.Show);
+        _ = UIElementAutomationPeer.CreatePeerForElement(grid).GetChildren();
+        window.Close();
+        return new WeakReference(grid);
+    }
+
+    private static async Task External(Window window, string stage)
+    {
+        var start = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false };
+        if (Path.GetFileNameWithoutExtension(start.FileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+            start.ArgumentList.Add(typeof(Program).Assembly.Location);
+        var scale = VisualTreeHelper.GetDpi(window).DpiScaleX.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        foreach (var argument in new[] { "--client", new WindowInteropHelper(window).Handle.ToInt64().ToString(), stage, scale })
+            start.ArgumentList.Add(argument);
+        using var process = Process.Start(start)!;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        try { await process.WaitForExitAsync(timeout.Token); }
+        catch (OperationCanceledException) { process.Kill(); throw; }
+        Equal(0, process.ExitCode);
+    }
+
+    private static void RunClient(long handle, string stage, double scale)
+    {
+        var w = AutomationElement.FromHandle(new nint(handle));
+        var grid = Find(w, "ProbeGrid") ?? throw new Exception("AutomationId ProbeGrid was not found.");
+        Equal(ControlType.DataGrid, grid.Current.ControlType);
+        Equal("FastDataGrid external probe", grid.Current.Name);
+        Equal(false, grid.TryGetCurrentPattern(SelectionPattern.Pattern, out _));
+        Equal(true, grid.Current.IsKeyboardFocusable);
+        var pattern = (GridPattern)grid.GetCurrentPattern(GridPattern.Pattern);
+        Equal(400, pattern.Current.ColumnCount);
+        Equal(stage == "replaced" ? 2 : 1_000_000, pattern.Current.RowCount);
+
+        var row = stage == "scrolled" ? 999_999 : stage == "replaced" ? 1 : 0;
+        var col = stage == "scrolled" ? 399 : 0;
+        var id = stage == "replaced" ? "stable" : row.ToString();
+        var cellId = $"row-key/{id}/column-key/c{col}";
+        var treeCell = Find(grid, cellId) ?? throw new Exception($"Tree cell {cellId} was not found.");
+        Equal(false, treeCell.Current.IsOffscreen);
+        Equal(true, Math.Abs(treeCell.Current.BoundingRectangle.Width - (stage == "replaced" ? 140 : 125) * scale) <= 2);
+        Equal(stage == "replaced" ? "髙橋 𠮷野 辻󠄀 不︀ 👩‍💻 العربية 結合文字" : $"row-{row}", treeCell.Current.Name);
+        Equal(stage == "scrolled" ? "Header 399" : "Header 0",
+            Find(grid, $"column-key/c{col}")?.Current.Name);
+        var cell = pattern.GetItem(row, col);
+        Equal(cellId, cell.Current.AutomationId);
+        var gridItem = (GridItemPattern)cell.GetCurrentPattern(GridItemPattern.Pattern);
+        Equal(row, gridItem.Current.Row);
+        Equal(col, gridItem.Current.Column);
+        Equal(grid, gridItem.Current.ContainingGrid);
+        if (stage == "initial")
+        {
+            var realized = grid.FindAll(TreeScope.Descendants, System.Windows.Automation.Condition.TrueCondition).Count;
+            Equal(true, realized is > 0 and < 120);
+            var remote = pattern.GetItem(999_999, 399);
+            Equal("row-999999", remote.Current.Name);
+            Equal(false, remote.Current.IsOffscreen);
+            Equal(false, remote.TryGetCurrentPattern(VirtualizedItemPattern.Pattern, out _));
+        }
+        Console.WriteLine($"PASS: {stage}, {checks} external UIA assertions");
+    }
+
+    private static int TestGallery(string executable)
+    {
+        using var process = Process.Start(new ProcessStartInfo(Path.GetFullPath(executable))
+        {
+            UseShellExecute = false
+        })!;
+        try
+        {
+            AutomationElement? window = null;
+            var started = Stopwatch.GetTimestamp();
+            while (window is null)
+            {
+                process.Refresh();
+                if (process.HasExited || Stopwatch.GetElapsedTime(started).TotalSeconds > 10)
+                    throw new TimeoutException("Gallery window did not open.");
+                if (process.MainWindowHandle != IntPtr.Zero)
+                    window = AutomationElement.FromHandle(process.MainWindowHandle);
+                else
+                    Thread.Sleep(40);
+            }
+            var grid = WaitFor(() => Find(window, "GalleryGrid"));
+            var pattern = (GridPattern)grid.GetCurrentPattern(GridPattern.Pattern);
+            Equal(1000, pattern.Current.RowCount);
+            foreach (var id in new[] { "ComparisonControl", "RowCount", "Dataset", "Theme", "ColumnCount", "RowHeight" })
+                Equal(true, Find(window, id) is not null);
+            Invoke(window, "AddRow");
+            WaitFor(() => pattern.Current.RowCount == 1001 ? grid : null);
+            Invoke(window, "RemoveRow");
+            WaitFor(() => pattern.Current.RowCount == 1000 ? grid : null);
+            Invoke(window, "BulkUpdate");
+            WaitFor(() => Status(window).Contains("一括更新しました") ? grid : null);
+            Invoke(window, "Measure");
+            WaitFor(() => Status(window).Contains("Visual") ? grid : null);
+            Console.WriteLine($"PASS: Gallery controls, add/remove, reset and measurement ({checks} assertions).");
+            return 0;
+        }
+        catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
+        finally
+        {
+            if (!process.HasExited && (!process.CloseMainWindow() || !process.WaitForExit(5000)))
+                process.Kill();
+        }
+    }
+
+    private static string Status(AutomationElement window) => Find(window, "MeasurementResult")?.Current.Name ?? "";
+
+    private static void Invoke(AutomationElement window, string id)
+    {
+        var button = Find(window, id) ?? throw new Exception($"Gallery element {id} was not found.");
+        ((InvokePattern)button.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+        checks++;
+    }
+
+    private static AutomationElement WaitFor(Func<AutomationElement?> find)
+    {
+        var started = Stopwatch.GetTimestamp();
+        while (Stopwatch.GetElapsedTime(started).TotalSeconds < 8)
+        {
+            if (find() is { } element) { checks++; return element; }
+            Thread.Sleep(40);
+        }
+        throw new TimeoutException("Gallery element or expected state did not appear.");
+    }
+
+    private static AutomationElement? Find(AutomationElement root, string id) =>
+        root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, id));
+
+    private static async Task Paint(Action action)
+    {
+        var frame = Comparison.NextFrame();
+        action();
+        await frame;
+        await Dispatcher.CurrentDispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+    }
+
+    private static byte[] Capture(FrameworkElement element)
+    {
+        var dpi = VisualTreeHelper.GetDpi(element);
+        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(element.ActualWidth * dpi.DpiScaleX),
+            (int)Math.Ceiling(element.ActualHeight * dpi.DpiScaleY), dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
+        bitmap.Render(element);
+        var stride = bitmap.PixelWidth * 4;
+        var pixels = new byte[stride * bitmap.PixelHeight];
+        bitmap.CopyPixels(pixels, stride, 0);
+        return pixels;
+    }
+
+    private static void Equal<T>(T expected, T actual, [CallerArgumentExpression(nameof(actual))] string? expression = null)
+    {
+        checks++;
+        if (!EqualityComparer<T>.Default.Equals(expected, actual))
+            throw new Exception($"{expression}: expected {expected}, got {actual}");
+    }
+
+    private sealed class VirtualRows : IReadOnlyList<Row>
+    {
+        public int Count => 1_000_000;
+        internal int Reads { get; private set; }
+        public Row this[int index]
+        {
+            get
+            {
+                ArgumentOutOfRangeException.ThrowIfNegative(index);
+                ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(index, Count);
+                Reads++;
+                return new(index.ToString(), $"row-{index}");
+            }
+        }
+        public IEnumerator<Row> GetEnumerator() => throw new Exception("The indexed source was enumerated.");
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    private sealed class Row(string id, string name) : INotifyPropertyChanged
+    {
+        private string value = name;
+        public string Id { get; } = id;
+        public string Name
+        {
+            get => value;
+            set { this.value = value; PropertyChanged?.Invoke(this, new(nameof(Name))); }
+        }
+        public event PropertyChangedEventHandler? PropertyChanged;
+    }
+}
+
+
+
+
+

@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Viewport-rendered WPF data grid.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="FastDataGrid.Tests" />
+    <InternalsVisibleTo Include="FastDataGrid.Benchmarks" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,61 @@
+# FastDataGrid
+
+FastDataGrid は .NET 10 / Windows 向けの WPF データグリッドです。固定行高の一覧を表示する Phase 1 PoC で、標準 `DataGrid` の仮想化とコンテナー再利用を有効にした構成と比較します。ライブラリは WPF のみを参照します。
+
+標準 `DataGrid` は表示範囲に行、セル、ヘッダー、テキスト要素を生成し、仮想化パネルがそれらを再利用します。FastDataGrid は一つの描画面で表示範囲の文字列と画像を描き、外側の `ScrollViewer` がスクロールバーを提供します。UI Automation の論理要素は問い合わせに応じて生成します。
+
+## 使い方
+
+WPF の .NET 10 プロジェクトから `src/FastDataGrid/FastDataGrid.csproj` を参照します。名前空間と列を宣言し、有限の表示領域を与えてください。行データを `IList` または `IReadOnlyList<T>` で渡すと、インデックスで直接アクセスします。
+
+```xml
+<fast:FastDataGrid
+    xmlns:fast="clr-namespace:FastDataGrid;assembly=FastDataGrid"
+    ItemsSource="{Binding Items}"
+    AutomationProperties.AutomationId="Files"
+    AutomationProperties.Name="ファイル一覧"
+    RowHeight="28">
+    <fast:FastDataGrid.Columns>
+        <fast:FastDataGridImageColumn Header="アイコン" Width="48"
+            AutomationId="icon" Binding="{Binding Icon}" ImageName="ファイル" />
+        <fast:FastDataGridTextColumn Header="名前" Width="250"
+            AutomationId="name" Binding="{Binding Name}" />
+        <fast:FastDataGridTextColumn Header="更新日時" Width="160"
+            AutomationId="modified" Binding="{Binding Modified, StringFormat=yyyy/MM/dd}" />
+    </fast:FastDataGrid.Columns>
+</fast:FastDataGrid>
+```
+
+画像列の値は WPF の `ImageSource` です。表示範囲のルート項目について `INotifyPropertyChanged` を監視します。列幅は DIP 単位で、実行時にも `Columns[i].Width` で変更できます。セルの座標からの特定には `HitTestCell`、インデックスを指定した表示には `ScrollIntoView` を使用できます。矢印、PageUp / PageDown、Home / End はグリッドにフォーカスがあるときにスクロールします。
+
+ダークテーマには `GridPalette.SetPalette(grid, GridPalette.Dark)` と、継承可能な `Control.ForegroundProperty` に明るいブラシを設定します。Gallery は Per-Monitor V2 を宣言し、描画面は DPI 変更時にテキストキャッシュを更新します。文字の形成とフォールバックは WPF に委ねます。
+
+## 実行
+
+```powershell
+dotnet build FastDataGrid.slnx -c Release -m:1
+dotnet run -c Release --no-build --project samples/FastDataGrid.Gallery
+dotnet run -c Release --no-build --project tests/FastDataGrid.Tests
+dotnet run -c Release --no-build --project benchmarks/FastDataGrid.Benchmarks -- artifacts/benchmark.json
+```
+
+Gallery では標準 WPF DataGrid、セルテンプレートを簡素化した DataGrid、ListView + GridView、FastDataGrid を切り替えられます。100〜100万件、3〜1,000列、ファイル一覧・業務データ、テーマ、行高、行追加・削除、差し替え、一括 Reset を試せます。計測ボタンは準備済みコレクションの差し替えから WPF の描画コールバックと入力キュー到達までを表示します。
+
+![FastDataGrid Gallery](docs/gallery.png)
+
+## 結果と設計
+
+100万行・7列の Release 計測で、最適化 DataGrid と比較して、開いている画面への初回公開は265.0 → 52.2 ms、スクロールの描画間隔 p95 は31.1 → 19.9 ms、Visual 数は1,045 → 43でした。管理割り当ては28.7 → 8.4 MiB、Private Bytes の増分は7.5 → 7.1 MiBでした。
+
+比較条件、実測値、再実行方法は [ベンチマーク](docs/benchmarking.md) を参照してください。
+
+- [アーキテクチャ](docs/architecture.md) · [描画](docs/rendering.md) · [仮想化](docs/virtualization.md)
+- [バインディング](docs/binding.md) · [選択](docs/selection.md) · [UI Automation](docs/automation.md)
+- [Fast Explorer の調査と互換性](docs/compatibility.md) · [ロードマップ](docs/roadmap.md)
+
+Phase 1 の公開 API は標準 DataGrid の完全互換ではありません。選択、ヘッダー操作によるソート・リサイズ、編集、セルテンプレート、列の自動生成、グループ化、可変行高、Grid / GridItem 以外の操作用 UIA パターンは今後の範囲です。NuGet 配布は準備段階です。
+
+[MIT License](LICENSE)
+
+
+
