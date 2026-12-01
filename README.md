@@ -1,6 +1,6 @@
 # FastDataGrid
 
-FastDataGrid は .NET 10 / Windows 向けの WPF データグリッドです。固定行高の一覧を表示する Phase 1 PoC で、標準 `DataGrid` の仮想化とコンテナー再利用を有効にした構成と比較します。ライブラリは WPF のみを参照します。
+FastDataGrid は .NET 10 / Windows 向けの WPF データグリッドです。固定行高の一覧と行選択を提供し、標準 `DataGrid` の仮想化とコンテナー再利用を有効にした構成と比較します。ライブラリは WPF のみを参照します。
 
 標準 `DataGrid` は表示範囲に行、セル、ヘッダー、テキスト要素を生成し、仮想化パネルがそれらを再利用します。FastDataGrid は一つの描画面で表示範囲の文字列と画像を描き、外側の `ScrollViewer` がスクロールバーを提供します。UI Automation の論理要素は問い合わせに応じて生成します。
 
@@ -12,6 +12,8 @@ WPF の .NET 10 プロジェクトから `src/FastDataGrid/FastDataGrid.csproj` 
 <fast:FastDataGrid
     xmlns:fast="clr-namespace:FastDataGrid;assembly=FastDataGrid"
     ItemsSource="{Binding Items}"
+    SelectedItem="{Binding SelectedFile}"
+    SelectionMode="Extended"
     AutomationProperties.AutomationId="Files"
     AutomationProperties.Name="ファイル一覧"
     RowHeight="28">
@@ -26,7 +28,7 @@ WPF の .NET 10 プロジェクトから `src/FastDataGrid/FastDataGrid.csproj` 
 </fast:FastDataGrid>
 ```
 
-画像列の値は WPF の `ImageSource` です。表示範囲のルート項目について `INotifyPropertyChanged` を監視します。列幅は DIP 単位で、実行時にも `Columns[i].Width` で変更できます。セルの座標からの特定には `HitTestCell`、インデックスを指定した表示には `ScrollIntoView` を使用できます。矢印、PageUp / PageDown、Home / End はグリッドにフォーカスがあるときにスクロールします。
+画像列の値は WPF の `ImageSource` です。表示範囲のルート項目について `INotifyPropertyChanged` を監視します。列幅は DIP 単位で、実行時にも `Columns[i].Width` で変更できます。セルの座標からの特定には `HitTestCell`、インデックスを指定した表示には `ScrollIntoView` を使用できます。左右キーは横スクロール、上下と PageUp / PageDown、Home / End は行移動と選択に使います。
 
 ダークテーマには `GridPalette.SetPalette(grid, GridPalette.Dark)` と、継承可能な `Control.ForegroundProperty` に明るいブラシを設定します。Gallery は Per-Monitor V2 を宣言し、描画面は DPI 変更時にテキストキャッシュを更新します。文字の形成とフォールバックは WPF に委ねます。
 
@@ -53,7 +55,7 @@ Gallery では標準 WPF DataGrid、セルテンプレートを簡素化した D
 - [バインディング](docs/binding.md) · [選択](docs/selection.md) · [UI Automation](docs/automation.md)
 - [Fast Explorer の調査と互換性](docs/compatibility.md) · [ロードマップ](docs/roadmap.md)
 
-Phase 1 の公開 API は標準 DataGrid の完全互換ではありません。選択、ヘッダー操作によるソート・リサイズ、編集、セルテンプレート、列の自動生成、グループ化、可変行高、Grid / GridItem 以外の操作用 UIA パターンは今後の範囲です。NuGet 配布は準備段階です。
+行の単一・複数選択、`SelectedItem` / `SelectedIndex` バインディング、Ctrl・Shift・Ctrl+A に対応しています。ヘッダー操作によるソート・リサイズ、セル選択、編集、セルテンプレート、列の自動生成、グループ化、可変行高、Grid / GridItem 以外の操作用 UIA パターンは今後の範囲です。公開 API は標準 DataGrid の完全互換ではありません。NuGet 配布は準備段階です。
 
 [MIT License](LICENSE)
 

@@ -38,6 +38,8 @@ internal static class Program
             try
             {
                 Geometry();
+                RowSelectionRanges();
+                SelectionDataChanges();
                 await WindowTests();
                 await SelectionPreviewTests();
                 await Lifecycle();
@@ -89,6 +91,101 @@ internal static class Program
         Equal(80d, declared.Layout.Extent);
         declared.Columns.Clear();
         Equal(0d, declared.Layout.Extent);
+    }
+
+    private static void RowSelectionRanges()
+    {
+        // Compare every possible short block move with a list of stable test identities.
+        const int count = 6;
+        for (var mask = 0; mask < 1 << count; mask++)
+            for (var length = 1; length <= count; length++)
+                for (var from = 0; from <= count - length; from++)
+                    for (var to = 0; to <= count - length; to++)
+                    {
+                        var model = new RowSelection();
+                        var source = Enumerable.Range(0, count).ToList();
+                        foreach (var row in source)
+                            if ((mask & (1 << row)) != 0) model.Toggle(row);
+                        model.Move(from, to, length, count);
+                        var moved = source.GetRange(from, length);
+                        source.RemoveRange(from, length);
+                        source.InsertRange(to, moved);
+                        var expected = Enumerable.Range(0, count).Where(i => (mask & (1 << source[i])) != 0);
+                        Equal(true, expected.SequenceEqual(Enumerable.Range(0, model.Count).Select(model.RowAt)));
+                    }
+    }
+
+    private static void SelectionDataChanges()
+    {
+        var a = new Row("a", "same");
+        var b = new Row("b", "same");
+        var c = new Row("c", "same");
+        var d = new Row("d", "same");
+        var items = new ObservableCollection<Row> { a, b, c, d };
+        var grid = new FastDataGrid { SelectedItem = b, ItemsSource = items };
+        var host = new Grid();
+        host.Children.Add(grid);
+        var events = new List<(int Before, int After)>();
+        host.AddHandler(FastDataGrid.SelectionChangedEvent, new FastDataGridSelectionChangedEventHandler((_, e) =>
+        {
+            Equal(grid, e.OriginalSource);
+            events.Add((e.PreviousCount, e.SelectedCount));
+        }));
+        Equal(1, grid.SelectedIndex);
+        Equal(b, grid.SelectedItem);
+        grid.SelectRowByInput(3, ModifierKeys.Shift);
+        Equal(true, grid.SelectedItems.SequenceEqual(new[] { b, c, d }));
+        Equal(d, grid.SelectedItem);
+        grid.SelectRowByInput(2, ModifierKeys.Control);
+        Equal(true, grid.SelectedItems.SequenceEqual(new[] { b, d }));
+        Equal(2, events.Count);
+        items.Insert(1, new Row("inserted", "same"));
+        items.Move(4, 0);
+        Equal(true, grid.SelectedItems.SequenceEqual(new[] { d, b }));
+        Equal(b, grid.SelectedItem);
+        Equal(3, grid.SelectedIndex);
+        Equal(2, events.Count);
+        items.RemoveAt(0);
+        Equal(b, grid.SelectedItems.Single());
+        Equal((2, 1), events[^1]);
+        items[2] = new Row("replacement", "same");
+        Equal(0, grid.SelectedItems.Count);
+        Equal(-1, grid.SelectedIndex);
+        Equal((1, 0), events[^1]);
+
+        grid.SelectedItem = a;
+        items.Clear();
+        Equal(-1, grid.SelectedIndex);
+        grid.ItemsSource = new[] { b, c };
+        grid.SelectedIndex = 20;
+        Equal(-1, grid.SelectedIndex);
+        grid.SelectedIndex = 1;
+        grid.ItemsSource = new[] { b, c };
+        Equal(-1, grid.SelectedIndex);
+        Equal(null, grid.SelectedItem);
+
+        var million = new VirtualRows();
+        grid.ItemsSource = million;
+        grid.SelectedIndex = 0;
+        var reads = million.Reads;
+        grid.SelectRowByInput(9_999, ModifierKeys.Shift);
+        Equal(10_000, grid.SelectedItems.Count);
+        Equal(true, million.Reads - reads <= 1);
+        reads = million.Reads;
+        Equal(true, grid.HandleSelectionKey(Key.A, ModifierKeys.Control));
+        Equal(1_000_000, grid.SelectedItems.Count);
+        Equal(true, million.Reads - reads <= 1);
+        Equal(new IndexRange(0, 1_000_000), grid.SelectedRows.Intersect(new(0, 1_000_000)).Single());
+        Equal("999999", ((Row)grid.SelectedItems[999_999]!).Id);
+        using var selected = grid.SelectedItems.GetEnumerator();
+        Equal(true, selected.MoveNext());
+        grid.SelectionMode = DataGridSelectionMode.Single;
+        Equal(1, grid.SelectedItems.Count);
+        var failedAsExpected = false;
+        try { selected.MoveNext(); }
+        catch (InvalidOperationException) { failedAsExpected = true; }
+        Equal(true, failedAsExpected);
+        Equal(false, grid.HandleSelectionKey(Key.A, ModifierKeys.Control));
     }
 
     private static async Task WindowTests()
@@ -189,7 +286,7 @@ internal static class Program
             var reads = valueReads;
             var visuals = Comparison.VisualCount(grid);
             Equal(true, formats > 0);
-            await Paint(() => surface.SetSelectionPreviewRow(0));
+            await Paint(() => grid.SelectedIndex = 0);
             var selected = Capture(surface);
             Equal(false, unselected.SequenceEqual(selected));
             Equal(bodyDraws, preview.BodyDraws);
@@ -201,26 +298,44 @@ internal static class Program
             Equal(true, preview.BodyDraws > bodyDraws);
             var scrolled = Capture(surface);
             bodyDraws = preview.BodyDraws;
-            await Paint(() => surface.SetSelectionPreviewRow(10));
+            await Paint(() => grid.SelectedIndex = 10);
             Equal(false, scrolled.SequenceEqual(Capture(surface)));
             Equal(bodyDraws, preview.BodyDraws);
-            await Paint(() => surface.SetSelectionPreviewRow(-1));
+            await Paint(() => grid.ClearSelection());
             Equal(true, scrolled.SequenceEqual(Capture(surface)));
 
             await Paint(() => grid.ScrollToOffsets(0, 0));
-            await Paint(() => surface.SetSelectionPreviewRow(0));
+            await Paint(() => grid.SelectedIndex = 0);
             await Paint(() => items.Insert(0, items[0]));
-            Equal(-1, preview.Row);
+            Equal(1, grid.SelectedIndex);
+            Equal(false, selected.SequenceEqual(Capture(surface)));
+            await Paint(grid.ClearSelection);
             Equal(true, unselected.SequenceEqual(Capture(surface)));
 
             var baseline = surface.EnableSelectionPreview(retainBackground: false);
             await Paint(() => { });
             formats = baseline.TextFormats;
             bodyDraws = baseline.BodyDraws;
-            await Paint(() => surface.SetSelectionPreviewRow(0));
+            await Paint(() => grid.SelectedIndex = 0);
             Equal(true, selected.SequenceEqual(Capture(surface)));
             Equal(true, baseline.BodyDraws > bodyDraws);
             Equal(true, baseline.TextFormats > formats);
+
+            var viewModel = new SelectionViewModel { Index = 2 };
+            grid.SetBinding(FastDataGrid.SelectedIndexProperty, new Binding(nameof(SelectionViewModel.Index)) { Source = viewModel });
+            await Paint(() => { });
+            Equal(2, grid.SelectedIndex);
+            Equal(2, surface.HitBodyRow(new Point(10, GridSurface.HeaderHeight + 2 * grid.RowHeight)));
+            Equal(-1, surface.HitBodyRow(new Point(10, GridSurface.HeaderHeight - 1)));
+            await Paint(() => grid.HandleSelectionKey(Key.Down, ModifierKeys.Control));
+            Equal(2, grid.SelectedIndex);
+            await Paint(() => grid.HandleSelectionKey(Key.Space, ModifierKeys.Control));
+            Equal(3, grid.SelectedIndex);
+            Equal(2, grid.SelectedItems.Count);
+            Equal(3, viewModel.Index);
+            await Paint(() => viewModel.Index = 4);
+            Equal(4, grid.SelectedIndex);
+            Equal(1, grid.SelectedItems.Count);
         }
         finally { window.Close(); }
     }
@@ -422,6 +537,22 @@ internal static class Program
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
+    private sealed class SelectionViewModel : INotifyPropertyChanged
+    {
+        private int index = -1;
+        public int Index
+        {
+            get => index;
+            set
+            {
+                if (index == value) return;
+                index = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Index)));
+            }
+        }
+        public event PropertyChangedEventHandler? PropertyChanged;
+    }
+
     private sealed class Row(string id, string name) : INotifyPropertyChanged
     {
         private string value = name;
@@ -434,8 +565,3 @@ internal static class Program
         public event PropertyChangedEventHandler? PropertyChanged;
     }
 }
-
-
-
-
-

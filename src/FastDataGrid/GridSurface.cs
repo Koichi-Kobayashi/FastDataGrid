@@ -18,6 +18,9 @@ internal sealed class GridSurface : FrameworkElement, IScrollInfo
     private readonly Dictionary<(string Text, double Width, bool Header), DrawingGroup> textCache = new();
     private bool drawQueued;
     private SelectionPreview? selectionPreview;
+    private readonly DrawingGroup selectionDrawing = new();
+    private static readonly SolidColorBrush SelectionBrush = CreateSelectionBrush();
+    private static readonly Pen FocusPen = CreateFocusPen();
 
     internal GridSurface(FastDataGrid grid)
     {
@@ -203,17 +206,14 @@ internal sealed class GridSurface : FrameworkElement, IScrollInfo
         var columns = VisibleColumns;
         if (IsLoaded) grid.ObserveRows(rows);
         context.PushClip(new RectangleGeometry(region));
-        if (selectionPreview is { } selection)
+        if (selectionPreview is { RetainBackground: false })
         {
-            if (selection.Background is { } background)
-            {
-                DrawRetainedSelection(selection, background);
-                context.DrawDrawing(background);
-            }
-            else
-            {
-                DrawSelection(context, selection.Row);
-            }
+            DrawSelection(context);
+        }
+        else
+        {
+            UpdateSelectionDrawing();
+            context.DrawDrawing(selectionDrawing);
         }
         for (var row = rows.Start; row < rows.End; row++)
         {
@@ -246,38 +246,60 @@ internal sealed class GridSurface : FrameworkElement, IScrollInfo
         return selectionPreview;
     }
 
-    internal void SetSelectionPreviewRow(int row)
+    internal void SelectionAppearanceChanged()
     {
-        VerifyAccess();
-        if (row < -1 || row >= grid.RowCount) throw new ArgumentOutOfRangeException(nameof(row));
-        var selection = selectionPreview ?? throw new InvalidOperationException("Selection preview is disabled.");
-        if (selection.Row == row) return;
-        selection.Row = row;
-        if (selection.Background is { } background)
-            DrawRetainedSelection(selection, background);
-        else
+        if (selectionPreview is { RetainBackground: false })
             RequestDraw();
+        else
+            UpdateSelectionDrawing();
     }
 
-    internal void ClearSelectionPreview()
+    private void UpdateSelectionDrawing()
     {
-        if (selectionPreview is { } selection) selection.Row = -1;
+        if (grid.SelectedRows.Count == 0 && grid.FocusedRow < 0 && selectionDrawing.Children.Count == 0) return;
+        using var context = selectionDrawing.Open();
+        DrawSelection(context);
     }
 
-    private void DrawRetainedSelection(SelectionPreview selection, DrawingGroup background)
-    {
-        using var context = background.Open();
-        DrawSelection(context, selection.Row);
-    }
-
-    private void DrawSelection(DrawingContext context, int row)
+    private void DrawSelection(DrawingContext context)
     {
         var rows = VisibleRows;
-        if (row < rows.Start || row >= rows.End) return;
-        var top = HeaderHeight + row * grid.RowHeight - VerticalOffset;
-        var bottom = Math.Min(top + grid.RowHeight, HeaderHeight + ViewportHeight);
-        top = Math.Max(top, HeaderHeight);
-        context.DrawRectangle(SelectionPreview.Brush, null, new Rect(0, top, ViewportWidth, bottom - top));
+        if (rows.Start == rows.End || ViewportWidth <= 0) return;
+        if (grid.SelectedRows.Count > 0)
+            foreach (var range in grid.SelectedRows.Intersect(rows))
+            {
+                var bounds = RowBounds(range.Start, range.End);
+                if (bounds.Height > 0) context.DrawRectangle(SelectionBrush, null, bounds);
+            }
+        var focused = grid.FocusedRow;
+        if (focused < rows.Start || focused >= rows.End) return;
+        var focusBounds = RowBounds(focused, focused + 1);
+        if (focusBounds.Height > 1 && focusBounds.Width > 1)
+        {
+            focusBounds.Inflate(-0.5, -0.5);
+            context.DrawRectangle(null, FocusPen, focusBounds);
+        }
+    }
+
+    private Rect RowBounds(int start, int end)
+    {
+        var top = Math.Max(HeaderHeight, HeaderHeight + start * grid.RowHeight - VerticalOffset);
+        var bottom = Math.Min(HeaderHeight + ViewportHeight, HeaderHeight + end * grid.RowHeight - VerticalOffset);
+        return new Rect(0, top, ViewportWidth, Math.Max(0, bottom - top));
+    }
+
+    private static SolidColorBrush CreateSelectionBrush()
+    {
+        var brush = new SolidColorBrush(Color.FromArgb(70, 91, 151, 227));
+        brush.Freeze();
+        return brush;
+    }
+
+    private static Pen CreateFocusPen()
+    {
+        var pen = new Pen(SystemColors.HighlightBrush, 1);
+        pen.Freeze();
+        return pen;
     }
 
     private void DrawHeader(DrawingContext context, RenderStyle style)
@@ -348,6 +370,14 @@ internal sealed class GridSurface : FrameworkElement, IScrollInfo
         return row >= grid.RowCount && row >= 0 ? null : new((int)row, column);
     }
 
+    internal int HitBodyRow(Point point)
+    {
+        if (point.X < 0 || point.X >= ViewportWidth || point.Y < HeaderHeight ||
+            point.Y >= HeaderHeight + ViewportHeight) return -1;
+        var row = (long)((point.Y - HeaderHeight + VerticalOffset) / grid.RowHeight);
+        return row < grid.RowCount ? (int)row : -1;
+    }
+
     internal Rect Bounds(int row, int column)
     {
         var x = column < 0 ? 0 : grid.Layout.Start(column) - HorizontalOffset;
@@ -372,18 +402,9 @@ internal sealed class GridSurface : FrameworkElement, IScrollInfo
 
 internal sealed class SelectionPreview(bool retainBackground)
 {
-    internal static SolidColorBrush Brush { get; } = CreateBrush();
-    internal DrawingGroup? Background { get; } = retainBackground ? new DrawingGroup() : null;
-    internal int Row { get; set; } = -1;
+    internal bool RetainBackground { get; } = retainBackground;
     internal int BodyDraws { get; set; }
     internal int TextFormats { get; set; }
-
-    private static SolidColorBrush CreateBrush()
-    {
-        var brush = new SolidColorBrush(Color.FromArgb(70, 91, 151, 227));
-        brush.Freeze();
-        return brush;
-    }
 }
 
 

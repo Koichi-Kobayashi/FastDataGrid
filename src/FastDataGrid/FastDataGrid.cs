@@ -12,7 +12,7 @@ namespace FastDataGrid;
 
 public readonly record struct FastDataGridHit(int Row, int Column);
 
-public sealed class FastDataGrid : Decorator
+public sealed partial class FastDataGrid : Decorator
 {
     private IIndexedItems items = IndexedItems.Create(null);
     private readonly HashSet<FastDataGridColumn> observedColumns = [];
@@ -50,6 +50,7 @@ public sealed class FastDataGrid : Decorator
         Focusable = true;
         ClipToBounds = true;
         surface = new(this);
+        SelectedItems = new SelectedItemList(this);
         scroll = new()
         {
             CanContentScroll = true, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
@@ -59,6 +60,7 @@ public sealed class FastDataGrid : Decorator
         Columns.CollectionChanged += ColumnsChanged;
         Loaded += (_, _) => Refresh();
         Unloaded += (_, _) => ObserveRows(new(0, 0));
+        IsKeyboardFocusedChanged += (_, _) => surface.SelectionAppearanceChanged();
     }
 
     internal bool LayeredDrawing { get => surface.LayeredDrawing; set => surface.LayeredDrawing = value; }
@@ -118,10 +120,10 @@ public sealed class FastDataGrid : Decorator
         subscribedSource = source as INotifyCollectionChanged;
         if (subscribedSource is not null)
             CollectionChangedEventManager.AddHandler(subscribedSource, SourceChanged);
-        surface.ClearSelectionPreview();
         InvalidateIdentity();
         ScrollToOffsets(0, 0);
         Refresh();
+        ResetSelectionForSource();
     }
 
     private INotifyCollectionChanged? subscribedSource;
@@ -133,9 +135,9 @@ public sealed class FastDataGrid : Decorator
             !source.GetType().GetInterfaces().Any(type => type.IsGenericType &&
                 type.GetGenericTypeDefinition() == typeof(IReadOnlyList<>)))
             items = IndexedItems.Create(source);
-        surface.ClearSelectionPreview();
         InvalidateIdentity();
         Refresh();
+        RemapSelection(e);
     }
 
     private void ColumnsChanged(object? sender, NotifyCollectionChangedEventArgs e)
@@ -228,7 +230,14 @@ public sealed class FastDataGrid : Decorator
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
-        if (e.Handled || Keyboard.Modifiers != ModifierKeys.None) return;
+        if (e.Handled) return;
+        var modifiers = Keyboard.Modifiers;
+        if (HandleSelectionKey(e.Key, modifiers))
+        {
+            e.Handled = true;
+            return;
+        }
+        if (modifiers != ModifierKeys.None) return;
         switch (e.Key)
         {
             case Key.Up: surface.LineUp(); break;
@@ -247,7 +256,13 @@ public sealed class FastDataGrid : Decorator
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonDown(e);
-        if (HitTestCell(e.GetPosition(this)) is not null) Focus();
+        if (e.Handled) return;
+        var row = surface.HitBodyRow(e.GetPosition(surface));
+        if (row < 0) return;
+        var revision = Revision;
+        Focus();
+        if (Revision == revision) SelectRowByInput(row, Keyboard.Modifiers);
+        e.Handled = true;
     }
 }
 
