@@ -63,7 +63,7 @@ internal static class Program
                 {
                     Console.WriteLine($"{kind}  {count:N0} rows  {columns} columns  UIA={uia}");
                     var workerPath = output + ".worker.json";
-                    // Give each scenario fresh process state so earlier controls cannot warm its caches.
+                    // 先に計測したコントロールのキャッシュの影響を避けるため、各シナリオを別プロセスで実行する。
                     using var worker = Start("--worker", kind.ToString(), count.ToString(), repeats.ToString(),
                         frames.ToString(), columns.ToString(), uia.ToString(), workerPath);
                     if (!worker.WaitForExit(240_000))
@@ -185,7 +185,7 @@ internal static class Program
             var cpuStart = process.TotalProcessorTime;
             var scrollStart = Stopwatch.GetTimestamp();
             var previousFrame = await Comparison.NextFrame();
-            // WPF may raise Rendering before the queued retained scene has consumed the requested offset.
+            // WPF の Rendering は、保留中の描画更新に要求したスクロール位置が反映される前に発生することがある。
             Func<bool>? renderedRequestedOffset = adapter.Element is FastDataGrid fast
                 ? () => fast.Surface.IsScrollDrawingCurrent
                 : null;

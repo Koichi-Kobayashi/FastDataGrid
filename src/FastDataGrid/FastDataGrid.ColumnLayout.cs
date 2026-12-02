@@ -32,7 +32,7 @@ public sealed partial class FastDataGrid
         if (matches.Length == 0) return;
 
         var matchedColumns = matches.Select(match => match.Column).ToHashSet(ReferenceEqualityComparer.Instance);
-        // Refill only matched slots so columns added since the layout was saved keep their positions.
+        // 保存後に追加された列が元の位置に残るよう、保存内容と照合できた列の位置だけを使って並べ替える。
         var target = Columns.ToArray();
         var next = 0;
         for (var i = 0; i < target.Length; i++)

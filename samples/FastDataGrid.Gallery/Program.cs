@@ -153,7 +153,7 @@ internal sealed class GalleryWindow : Window
         Foreground = dark ? Brushes.GhostWhite : new SolidColorBrush(Color.FromRgb(26, 44, 70));
         adapter = Comparison.Create((GridKind)kind.SelectedIndex, (int)height.SelectedItem, (int)columns.SelectedItem, dark,
             office: dataset.SelectedIndex == 1);
-        // Keep separate layouts for datasets and column counts with different column definitions.
+        // 列構成が異なるデータセットや列数ごとに、列レイアウトを保存する。
         activeColumnProfile = FormattableString.Invariant($"{dataset.SelectedIndex}:{columns.SelectedItem}");
         if (adapter.Element is FastDataGrid grid)
         {
@@ -161,7 +161,7 @@ internal sealed class GalleryWindow : Window
             grid.HighlightSelectionByColumn = true;
             foreach (var column in grid.Columns)
             {
-                // Keep the file columns recognizable after reordering and start drag selection from metadata.
+                // 列を並べ替えてもファイル列を識別できるようにし、属性などの列からドラッグ選択を開始できるようにする。
                 var isFileColumn = column.AutomationId is "Icon-0" or "Name-1";
                 column.ShowSelectionHighlight = isFileColumn;
                 column.CanStartMarqueeSelection = !isFileColumn;

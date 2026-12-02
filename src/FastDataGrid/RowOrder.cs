@@ -6,7 +6,7 @@ namespace FastDataGrid;
 
 internal sealed class RowOrder(int[] sourceByView, int[] viewBySource, int collationKeyBytes, double collationMilliseconds)
 {
-    // Keep both mappings so drawing and finding selected or focused items are constant-time lookups.
+    // 描画や選択・フォーカス項目の検索で定数時間の参照ができるよう、元データと表示順の対応を双方向に保持する。
     internal int SourceAt(int view) => sourceByView[view];
     internal int ViewOf(int source) => viewBySource[source];
     internal int CollationKeyBytes { get; } = collationKeyBytes;
@@ -34,7 +34,7 @@ internal sealed class RowOrder(int[] sourceByView, int[] viewBySource, int colla
             var second = descending ? left : right;
             var result = collation is null ? CompareKeys(keys[first], keys[second], comparison) :
                 collation.Compare(first, second);
-            // Keep original source order for equal keys in both sort directions.
+            // 昇順・降順のどちらでも、キーが等しい行は元データでの順序を保つ。
             return result != 0 ? result : left.CompareTo(right);
         }
         var workers = useParallel && order.Length >= 65_536 && Environment.ProcessorCount > 1
@@ -91,7 +91,7 @@ internal sealed class RowOrder(int[] sourceByView, int[] viewBySource, int colla
         Parallel.For(0, workers, options, part =>
             SortRange(order, Boundary(part), Boundary(part + 1), compare, token));
 
-        // Each pass merges disjoint ranges and reuses the same scratch array on the next pass.
+        // 各パスで互いに重ならない範囲をマージし、次のパスでも同じ作業用配列を再利用する。
         var buffer = GC.AllocateUninitializedArray<int>(length);
         for (var run = 1; run < workers; run *= 2)
         {
@@ -190,7 +190,7 @@ internal sealed class RowOrder(int[] sourceByView, int[] viewBySource, int colla
             foreach (var value in source)
                 if (value is not null && (value is not string text || text.Length > MaxStringLength)) return null;
 
-            // Size the packed collation keys first so the sort can fall back before allocating over budget.
+            // 照合キーの合計サイズを先に求め、メモリ上限を超える場合は配列を確保する前に通常の比較へ切り替える。
             var offsets = new int[source.Length + 1];
             var byteBudget = MemoryBudget - offsets.Length * sizeof(int);
             var blocks = (source.Length - 1) / BlockLength + 1;

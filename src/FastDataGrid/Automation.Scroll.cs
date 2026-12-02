@@ -39,7 +39,7 @@ internal sealed partial class FastDataGridAutomationPeer
         CheckScrollEnabled();
         var horizontal = HorizontalAxis;
         var vertical = VerticalAxis;
-        // Validate both axes before committing either offset so rejected requests leave the viewport intact.
+        // 無効な要求で表示位置が片方だけ変わることを防ぐため、両軸の値を検証してから適用する。
         var x = horizontal.ScrollBy(horizontalAmount, GridSurface.HorizontalLineSize, nameof(horizontalAmount));
         var y = vertical.ScrollBy(verticalAmount, Grid.RowHeight, nameof(verticalAmount));
         Grid.Surface.SetOffsets(x, y);
@@ -62,7 +62,7 @@ internal sealed partial class FastDataGridAutomationPeer
     internal void NotifyScrollChanged(ScrollChangedEventArgs change)
     {
         if (detached || !ListenerExists(AutomationEvents.PropertyChanged)) return;
-        // Derive the previous metrics from WPF's deltas to publish only properties that changed.
+        // WPF の差分値から変更前の値を求め、変化したプロパティだけを通知する。
         ScrollAxis horizontal = new(change.ExtentWidth, change.ViewportWidth, change.HorizontalOffset);
         ScrollAxis vertical = new(change.ExtentHeight, change.ViewportHeight, change.VerticalOffset);
         NotifyAxis(horizontal, new(horizontal.Extent - change.ExtentWidthChange,

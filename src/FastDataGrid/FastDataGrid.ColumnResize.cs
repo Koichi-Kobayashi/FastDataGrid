@@ -116,7 +116,7 @@ public sealed partial class FastDataGrid
         CancelMarquee();
     }
 
-    // Measure from mouse-down so event frequency and intermediate width clamping do not change the result.
+    // マウスを押した時点からの移動量を使い、イベントの頻度や途中で列幅が上限・下限に達したことが結果に影響しないようにする。
     private static void ResizeColumn(ColumnResize resize, double x) =>
         resize.Column.Width = Math.Clamp(resize.Width + (x - resize.X),
             Math.Min(MinimumDragWidth, resize.Width), FastDataGridColumn.MaximumWidth);

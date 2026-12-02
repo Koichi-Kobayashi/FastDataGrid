@@ -358,8 +358,8 @@ public sealed partial class FastDataGrid
 
     internal IEnumerable<IndexRange> SelectedViewRanges(IndexRange viewport)
     {
-        // The same source items stay selected when sorting changes the display order.
-        // Translate only visible rows when drawing or answering viewport selection queries.
+        // ソートで表示順が変わっても、元データ上の同じ項目を選択したままにする。
+        // 描画や画面内の選択状態の照会では、可視行に絞って表示インデックスを変換する。
         if (rowOrder is null || selection.Count == RowCount) return selection.Intersect(viewport);
         return SortedSelectionInViewport(viewport);
     }

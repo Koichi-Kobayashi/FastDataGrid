@@ -4,7 +4,7 @@ internal readonly record struct IndexRange(int Start, int End)
 {
     internal static IndexRange Rows(int count, double offset, double height, double rowHeight)
     {
-        // Include partially visible rows at either edge and keep End exclusive for drawing loops.
+        // 上下端で一部だけ見える行も含め、描画ループで使う End は範囲に含めない。
         var start = (int)Math.Min(count, Math.Floor(offset / rowHeight));
         return height <= 0 ? new(start, start) :
             new(start, (int)Math.Min(count, Math.Ceiling((offset + height) / rowHeight)));
@@ -13,7 +13,7 @@ internal readonly record struct IndexRange(int Start, int End)
 
 internal sealed class ColumnLayout
 {
-    // Cumulative edges let hit testing and viewport lookup share an O(log n) search.
+    // 列境界の累積座標を保持し、ヒットテストと表示範囲の特定に同じ O(log n) の検索を使う。
     private readonly List<double> edges = [0];
     internal double Extent => edges[^1];
     internal double Start(int column) => edges[column];

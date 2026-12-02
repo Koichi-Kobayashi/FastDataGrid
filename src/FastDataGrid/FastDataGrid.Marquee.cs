@@ -48,7 +48,7 @@ public sealed partial class FastDataGrid
         return false;
     }
 
-    // Anchor the drag in content coordinates so autoscroll extends the range from the original rows.
+    // ドラッグの始点をコンテンツ座標で保持し、自動スクロールしても開始時の行を基準に範囲を広げられるようにする。
     private Point MarqueeContentPoint(Point position) => new(
         Math.Clamp(position.X, 0, surface.ViewportWidth) + HorizontalOffset,
         Math.Clamp(position.Y - GridSurface.HeaderHeight, 0, surface.ViewportHeight) + VerticalOffset);
@@ -62,7 +62,7 @@ public sealed partial class FastDataGrid
         var bounds = MarqueeBounds(drag, position);
         var rows = GetMarqueeRows(RowCount, RowHeight, bounds.Top, bounds.Bottom);
         bounds.Offset(-HorizontalOffset, GridSurface.HeaderHeight - VerticalOffset);
-        // Preview through the drawing layer and publish the selection once on mouse-up.
+        // ドラッグ中は描画レイヤーでプレビューし、マウスボタンを離したときに選択状態を一度だけ更新する。
         surface.ShowMarquee(bounds, rows, drag.Append);
         if (MarqueeScrollDirection(position) == 0)
         {
@@ -91,7 +91,7 @@ public sealed partial class FastDataGrid
         var revision = Revision;
         var version = selectionVersion;
         CancelMarquee();
-        // Releasing capture can call application handlers that change the view or selection before commit.
+        // マウスキャプチャの解除でアプリ側のハンドラーが呼ばれ、確定前に表示順や選択状態が変わることがある。
         if (Revision != revision || selectionVersion != version || !IsEnabled ||
             !CanUserMarqueeSelect || SelectionMode != DataGridSelectionMode.Extended) return;
         if (drag.HasMoved || PastDragThreshold(drag.Origin, position))

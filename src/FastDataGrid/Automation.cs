@@ -31,7 +31,7 @@ internal sealed partial class FastDataGridAutomationPeer(FastDataGrid grid)
         CheckAttached();
         if (grid.SelectedRows.Count == 0) return [];
         List<IRawElementProviderSimple>? providers = null;
-        // Publishing providers for visible selections keeps Select All bounded even on very large lists.
+        // 選択済みの可視行だけにプロバイダーを返し、大量の行を全選択したときも処理を表示範囲に収める。
         var visible = grid.Surface.VisibleRows;
         foreach (var range in grid.SelectedViewRanges(visible))
         {
@@ -154,7 +154,7 @@ internal sealed partial class FastDataGridAutomationPeer(FastDataGrid grid)
         var nextColumns = grid.Surface.VisibleColumns;
         if (revision == grid.Revision && rows == nextRows && columns == nextColumns) return;
         var retained = new Dictionary<(int, int), GridPartPeer>();
-        // A viewport change can reuse overlapping peers, but a new revision can give those indexes new meanings.
+        // 表示範囲の移動では重なるピアを再利用できる。リビジョンが変わると、同じインデックスが別の要素を指すことがある。
         if (revision == grid.Revision)
             foreach (var (key, peer) in parts)
             {

@@ -9,7 +9,7 @@ namespace FastDataGrid;
 internal sealed partial class FastDataGridAutomationPeer
 {
     private static readonly object TrackedPeer = new();
-    // Track peers weakly so unload can disconnect any still held by a client after leaving the viewport.
+    // ピアを弱参照で追跡し、表示範囲を外れた後もクライアントが保持するピアをアンロード時に切断できるようにする。
     private ConditionalWeakTable<GridPartPeer, object>? attachedParts;
     private bool detached;
 

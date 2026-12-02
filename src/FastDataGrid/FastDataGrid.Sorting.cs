@@ -72,7 +72,7 @@ public sealed partial class FastDataGrid
             {
                 token.ThrowIfCancellationRequested();
                 keys[row] = RowOrder.SnapshotKey(column.ReadSortKey(items[row]), culture);
-                // Yield between slices so the UI can handle input while keys are being collected.
+                // ソートキーの取得中も入力を処理できるよう、作業を分割してその合間に UI スレッドの制御を戻す。
                 if ((row & 127) == 127 && Stopwatch.GetElapsedTime(slice).TotalMilliseconds >= 4)
                 {
                     await Dispatcher.Yield(DispatcherPriority.Background);
@@ -88,7 +88,7 @@ public sealed partial class FastDataGrid
                 await Task.Run(() => previousOrder?.ReorderIfSorted(keys, culture.CompareInfo, previousDirection, direction, token)
                     ?? RowOrder.Build(keys, culture.CompareInfo, direction, token, useCollationKeys), token);
             var orderMs = Stopwatch.GetElapsedTime(orderStart).TotalMilliseconds;
-            // A newer request or a source change can supersede this result while the worker runs.
+            // ワーカーの実行中に新しいソート要求やデータソースの変更があると、この結果は無効になる。
             if (token.IsCancellationRequested || sortRequest != request) return false;
             ApplyRowOrder(order, column, direction);
             reportTimings?.Invoke(new(snapshotMs, orderMs, order?.CollationMilliseconds ?? 0, order?.CollationKeyBytes ?? 0));

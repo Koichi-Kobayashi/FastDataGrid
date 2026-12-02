@@ -270,7 +270,7 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
 
     internal void SelectionAppearanceChanged()
     {
-        // The retained group is already in the scene, so selection can update without rereading cells.
+        // シーンに追加済みの描画グループを更新することで、セルの値を読み直さずに選択表示を変えられる。
         if (selectionPreview is { RetainBackground: false })
             RequestDraw();
         else if (IsScrollDrawingCurrent)

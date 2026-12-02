@@ -43,7 +43,7 @@ internal sealed partial class GridSurface
             RequestDraw();
             return;
         }
-        // Fold input between render passes into one update at the latest requested offsets.
+        // 次の描画までに届いた入力をまとめ、最後に要求されたスクロール位置で一度だけ更新する。
         if (scrollDrawQueued) return;
         scrollDrawQueued = true;
         Dispatcher.InvokeAsync(() =>
@@ -69,7 +69,7 @@ internal sealed partial class GridSurface
         if (columnsChanged || rows != drawnRows)
         {
             if (IsLoaded) grid.ObserveRows(rows);
-            // Keep drawings for overlapping rows. Evict departing rows to bound the cache by the viewport.
+            // 重なっている行の描画を再利用し、表示範囲を外れた行を破棄してキャッシュの規模を抑える。
             if (!columnsChanged)
             {
                 for (var row = drawnRows.Start; row < Math.Min(drawnRows.End, rows.Start); row++)
@@ -94,7 +94,7 @@ internal sealed partial class GridSurface
                     context.Pop();
                 }
         }
-        // When the visible ranges stay the same, translation is enough to move cell and header content.
+        // 可視範囲が変わらない間は、セルとヘッダーの描画を平行移動するだけで位置を更新できる。
         cellsOffset.X = headersOffset.X = columnOrigin - HorizontalOffset;
         cellsOffset.Y = HeaderHeight + rows.Start * grid.RowHeight - VerticalOffset;
         UpdateSelectionDrawing();

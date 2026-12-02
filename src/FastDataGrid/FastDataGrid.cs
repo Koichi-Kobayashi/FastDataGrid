@@ -58,7 +58,7 @@ public sealed partial class FastDataGrid : Decorator
         ClipToBounds = true;
         surface = new(this);
         SelectedItems = new SelectedItemList(this);
-        // Use WPF's scrollbar and input plumbing while the drawing surface supplies the scroll metrics.
+        // スクロールバーと入力処理には WPF を使い、スクロール位置や表示範囲の情報は描画面から渡す。
         scroll = new()
         {
             CanContentScroll = true, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
@@ -248,7 +248,7 @@ public sealed partial class FastDataGrid : Decorator
 
     internal void ObserveRows(IndexRange range)
     {
-        // Subscribe only to rows whose values can affect the current drawing.
+        // 現在の描画に影響する可視行だけ、値の変更通知を購読する。
         if (range.Start == range.End)
         {
             foreach (var item in observedRows) PropertyChangedEventManager.RemoveHandler(item, ItemChanged, "");

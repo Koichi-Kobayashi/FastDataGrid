@@ -2,7 +2,7 @@ namespace FastDataGrid;
 
 internal sealed class RowSelection
 {
-    // Keep sorted, merged source-index ranges so selecting every row needs only one entry.
+    // 元データのインデックスを整列・結合済みの範囲で保持し、全行選択を一つの範囲で表せるようにする。
     private List<IndexRange> ranges = [];
     internal int Count { get; private set; }
     internal int First => Count == 0 ? -1 : ranges[0].Start;
