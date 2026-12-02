@@ -99,6 +99,12 @@ internal static partial class Program
         {
             await Paint(window.Show);
             var surface = grid.Surface;
+            Equal(true, grid.IsBodyPoint(new(270, 39)));
+            Equal(null, grid.HitTestCell(new(270, 39)));
+            Equal(false, grid.IsBodyPoint(new(270, 12)));
+            Equal(false, grid.IsBodyPoint(new(surface.ViewportWidth, 39)));
+            Equal(new Rect(120, GridSurface.HeaderHeight, 120, grid.RowHeight), grid.GetVisibleCellBounds(0, 1));
+            Equal(Rect.Empty, grid.GetVisibleCellBounds(total - 1, 0));
             Equal(false, grid.IsMarqueeStart(new(140, 39), 0));
             grid.CanUserMarqueeSelect = true;
             Equal(false, grid.IsMarqueeStart(new(30, 39), 0));

@@ -143,6 +143,21 @@ public sealed partial class FastDataGrid : Decorator
         return surface.Hit(surfacePoint);
     }
 
+    /// <summary>グリッド座標の点が、余白を含む一覧本文にあるかを返します。</summary>
+    public bool IsBodyPoint(Point position) => surface.IsBodyPoint(TranslatePoint(position, surface));
+
+    /// <summary>セルの可視部分をグリッド座標の DIP で返します。画面外のセルは空の矩形を返します。</summary>
+    public Rect GetVisibleCellBounds(int rowIndex, int columnIndex)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(rowIndex);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(rowIndex, RowCount);
+        ArgumentOutOfRangeException.ThrowIfNegative(columnIndex);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(columnIndex, Columns.Count);
+        var bounds = surface.ViewportBounds(rowIndex, columnIndex);
+        return bounds.IsEmpty ? bounds :
+            new Rect(surface.TranslatePoint(bounds.TopLeft, this), surface.TranslatePoint(bounds.BottomRight, this));
+    }
+
     private void ChangeSource(IEnumerable? source)
     {
         if (subscribedSource is not null)

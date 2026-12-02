@@ -549,7 +549,7 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
     internal bool IsBodyPoint(Point point) =>
         point.X >= 0 && point.X < ViewportWidth && point.Y >= HeaderHeight && point.Y < HeaderHeight + ViewportHeight;
 
-    internal Rect Bounds(int row, int column)
+    internal Rect ViewportBounds(int row, int column)
     {
         var x = column < 0 ? 0 : grid.Layout.Start(column) - HorizontalOffset;
         var width = column < 0 ? ViewportWidth : grid.Columns[column].Width;
@@ -557,7 +557,14 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
         var clip = row < 0 ? new Rect(0, 0, ViewportWidth, Math.Min(HeaderHeight, ActualHeight)) :
             new Rect(0, HeaderHeight, ViewportWidth, ViewportHeight);
         var bounds = Rect.Intersect(new Rect(x, y, width, row < 0 ? HeaderHeight : grid.RowHeight), clip);
-        if (bounds.IsEmpty || bounds.Width <= 0 || bounds.Height <= 0 || PresentationSource.FromVisual(this) is null)
+        return bounds.IsEmpty || bounds.Width <= 0 || bounds.Height <= 0 ? Rect.Empty : bounds;
+    }
+
+    internal Rect Bounds(int row, int column)
+    {
+        // 編集用の位置は DIP、UI Automation の位置は画面座標で扱う。
+        var bounds = ViewportBounds(row, column);
+        if (bounds.IsEmpty || PresentationSource.FromVisual(this) is null)
             return Rect.Empty;
         return new Rect(PointToScreen(bounds.TopLeft), PointToScreen(bounds.BottomRight));
     }
