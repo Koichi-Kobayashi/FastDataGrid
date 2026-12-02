@@ -156,20 +156,22 @@ internal static class Comparison
             dataGrid.Columns.Add(column);
         }
         Virtualize(dataGrid);
-        Setup(dataGrid, text);
+        // WPF computes CellsPanelHorizontalOffset from the fractional scroll offset and
+        // the arranged position. Rounding the latter can make the Select All button's width negative.
+        Setup(dataGrid, text, useLayoutRounding: false);
         return new(dataGrid, source => dataGrid.ItemsSource = source, (x, y) => Scroll(dataGrid, x, y));
     }
 
     private static ColumnSpec Spec(int i, bool office) => i < Columns.Length ? (office ? officeColumns : Columns)[i] : new($"追加列 {i + 1}", nameof(SampleRow.Path), 180);
 
-    private static void Setup(FrameworkElement element, Brush text)
+    private static void Setup(FrameworkElement element, Brush text, bool useLayoutRounding = true)
     {
         element.SetValue(Control.ForegroundProperty, text);
         element.SetValue(Control.FontFamilyProperty, new FontFamily("Segoe UI"));
         element.SetValue(Control.FontSizeProperty, 14d);
         element.Language = System.Windows.Markup.XmlLanguage.GetLanguage("ja-JP");
         TextOptions.SetTextFormattingMode(element, TextFormattingMode.Display);
-        element.UseLayoutRounding = true;
+        element.UseLayoutRounding = useLayoutRounding;
         AutomationProperties.SetAutomationId(element, "GalleryGrid");
         AutomationProperties.SetName(element, "データ一覧");
     }

@@ -60,6 +60,7 @@ internal static partial class Program
                 await MarqueeSelectionTests();
                 await SelectionPreviewTests();
                 await ScrollDrawingTests();
+                await ComparisonGridHorizontalScroll();
                 CollationOrdering();
                 await SortingUpdatedKeys();
                 await SortingTests();
@@ -1113,6 +1114,33 @@ internal static partial class Program
 
     private static SelectionItemPattern SelectionItem(AutomationElement row) =>
         (SelectionItemPattern)row.GetCurrentPattern(SelectionItemPattern.Pattern);
+
+    private static async Task ComparisonGridHorizontalScroll()
+    {
+        foreach (var kind in new[] { GridKind.Standard, GridKind.Optimized })
+        {
+            var adapter = Comparison.Create(kind, rowHeight: 28, columnCount: 30);
+            var grid = (DataGrid)adapter.Element;
+            adapter.SetItems(Comparison.Data(100));
+            using var host = new HwndSource(new HwndSourceParameters("Comparison grid horizontal scroll")
+            {
+                Width = 803,
+                Height = 439
+            });
+            host.RootVisual = grid;
+            VisualTreeHelper.SetRootDpi(grid, new DpiScale(1.25, 1.25));
+            await grid.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+            var viewer = Comparison.FindViewer(grid) ?? throw new Exception("Comparison grid ScrollViewer was not created.");
+            foreach (var offset in new[] { 14.217, 28.434, 56.868, 497.595, 14.217, 0 })
+            {
+                viewer.ScrollToHorizontalOffset(offset);
+                await grid.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+                Equal(offset, viewer.HorizontalOffset);
+                // WPF binds this value directly to the template's Select All button width.
+                Equal(true, grid.CellsPanelHorizontalOffset >= 0);
+            }
+        }
+    }
 
     private static int TestGallery(string executable)
     {
