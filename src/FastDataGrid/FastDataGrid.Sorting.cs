@@ -81,8 +81,11 @@ public sealed partial class FastDataGrid
 
             var snapshotMs = Stopwatch.GetElapsedTime(snapshotStart).TotalMilliseconds;
             var orderStart = Stopwatch.GetTimestamp();
+            var previousOrder = useCollationKeys && ReferenceEquals(SortColumn, column) ? rowOrder : null;
+            var previousDirection = SortDirection.GetValueOrDefault();
             var order = count == 0 ? null :
-                await Task.Run(() => RowOrder.Build(keys, culture.CompareInfo, direction, token, useCollationKeys), token);
+                await Task.Run(() => previousOrder?.ReorderIfSorted(keys, culture.CompareInfo, previousDirection, direction, token)
+                    ?? RowOrder.Build(keys, culture.CompareInfo, direction, token, useCollationKeys), token);
             var orderMs = Stopwatch.GetElapsedTime(orderStart).TotalMilliseconds;
             if (token.IsCancellationRequested || sortRequest != request) return false;
             ApplyRowOrder(order, column, direction);
@@ -90,11 +93,6 @@ public sealed partial class FastDataGrid
             return true;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { return false; }
-        catch (InvalidOperationException error) when (token.IsCancellationRequested && error.InnerException is OperationCanceledException)
-        {
-            // Array.Sort wraps exceptions thrown by its comparison delegate.
-            return false;
-        }
         finally
         {
             if (sortRequest == request)

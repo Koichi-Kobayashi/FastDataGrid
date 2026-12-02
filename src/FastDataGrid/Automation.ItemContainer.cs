@@ -89,13 +89,30 @@ internal sealed partial class FastDataGridAutomationPeer
             int.TryParse(id.AsSpan(4), NumberStyles.None, CultureInfo.InvariantCulture, out var source))
             return MatchAtSource(start, source, id);
 
-        if (!id.StartsWith("row-key/", StringComparison.Ordinal) || Grid.RowAutomationIdSelector is null)
+        if (!id.StartsWith("row-key/", StringComparison.Ordinal) || Grid.RowAutomationIdSelector is not { } selector)
             return -1;
+        var encodedKey = id[8..];
+        var key = Uri.UnescapeDataString(encodedKey);
         if (Grid.RowAutomationIdLookup is { } lookup)
-            return MatchAtSource(start, lookup(Uri.UnescapeDataString(id[8..])), id);
+            return MatchAtSource(start, lookup(key), id);
+        if (key.Length == 0 || Uri.EscapeDataString(key) != encodedKey) return -1;
+
+        // URI escaping replaces malformed UTF-16 with U+FFFD. Preserve those existing IDs as well.
+        var canMatchMalformedKey = key.Contains('\uFFFD');
         for (var view = start; view < Grid.RowCount; view++)
-            if (RowAutomationId(view) == id) return view;
+            if (selector(Grid.Row(view)) is { Length: > 0 } candidate &&
+                (candidate == key || canMatchMalformedKey && MatchesUriRunes(candidate, key)))
+                return view;
         return -1;
+    }
+
+    private static bool MatchesUriRunes(string candidate, string key)
+    {
+        if (candidate.Length != key.Length) return false;
+        var expected = key.EnumerateRunes();
+        foreach (var rune in candidate.EnumerateRunes())
+            if (!expected.MoveNext() || rune != expected.Current) return false;
+        return !expected.MoveNext();
     }
 
     private int MatchAtSource(int start, int source, string id)

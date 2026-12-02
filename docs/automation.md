@@ -20,7 +20,7 @@
 
 `ItemContainerPattern.FindItemByProperty()` は表示順に `AutomationId`、`Name`、`SelectionItemPattern.IsSelectedProperty` で行を検索します。プロパティに `null` を指定すると次の行を取得します。検索中のスクロール位置は維持されます。画面外の結果は仮想行として返り、`VirtualizedItemPattern.Realize()` を呼ぶとその行がスクロール表示され、同じ要素で選択やセルの参照ができます。別の行を取得する前に必要な仮想行を実体化してください。
 
-既定の行 ID は元データの位置から直接検索できます。カスタムキーを使う場合は、`RowAutomationIdLookup` にエスケープ前のキーから現在の元データの位置（未検出は `-1`）を返すデリゲートを設定できます。デリゲートを省略すると表示順にキーを照合します。Table、Value、Invoke のパターンと個別の構造・値変更イベントは今後の対象です。
+既定の行 ID は元データの位置から直接検索できます。カスタムキーを使う場合は、`RowAutomationIdLookup` にエスケープ前のキーから現在の元データの位置（未検出は `-1`）を返すデリゲートを設定できます。デリゲートを省略すると検索キーを一度デコードし、表示順に元のキーと照合します。Table、Value、Invoke のパターンと個別の構造・値変更イベントは今後の対象です。
 
 - [WPF 標準 DataGridAutomationPeer](https://github.com/dotnet/wpf/blob/v10.0.0/src/Microsoft.DotNet.Wpf/src/PresentationFramework/System/Windows/Automation/Peers/DataGridAutomationPeer.cs)
 - [UIA ItemContainer パターン](https://learn.microsoft.com/windows/win32/winauto/uiauto-implementingitemcontainer)

@@ -16,7 +16,7 @@ internal static class SortBenchmark
     private const int WarmTrials = 3;
     private static readonly TimeSpan ProbeInterval = TimeSpan.FromMilliseconds(8);
 
-    internal static int Run(string output, bool compare = false)
+    internal static int Run(string output, bool compare = false, bool fresh = false)
     {
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         app.Startup += async (_, _) =>
@@ -40,9 +40,9 @@ internal static class SortBenchmark
                     grid.SelectedIndex = 4;
                     for (var i = 0; i <= WarmTrials; i++)
                     {
-                        if (compare && i % 2 == 0) baseline.Add(await Measure(grid, data, i, false));
-                        trials.Add(await Measure(grid, data, i, true));
-                        if (compare && i % 2 != 0) baseline.Add(await Measure(grid, data, i, false));
+                        if (compare && i % 2 == 0) baseline.Add(await Measure(grid, data, i, false, true));
+                        trials.Add(await Measure(grid, data, i, true, fresh || compare));
+                        if (compare && i % 2 != 0) baseline.Add(await Measure(grid, data, i, false, true));
                     }
                 }
                 finally { window.Close(); }
@@ -52,7 +52,7 @@ internal static class SortBenchmark
                 Directory.CreateDirectory(Path.GetDirectoryName(output)!);
                 File.WriteAllText(output, JsonSerializer.Serialize(new
                 {
-                    Rows, WarmTrials, Column = "Name", Runtime = RuntimeInformation.FrameworkDescription,
+                    Rows, WarmTrials, Fresh = fresh || compare, Column = "Name", Runtime = RuntimeInformation.FrameworkDescription,
                     Window = "1080×680 DIP", ProbeIntervalMs = ProbeInterval.TotalMilliseconds,
                     Warm = warm, Trials = trials,
                     Baseline = baselineWarm is not null ? new { Warm = baselineWarm, Trials = baseline } : null
@@ -78,8 +78,9 @@ internal static class SortBenchmark
         Program.Statistics.From(trials.Skip(1).Select(t => t.Timings.SnapshotMilliseconds)),
         Program.Statistics.From(trials.Skip(1).Select(t => t.Timings.OrderMilliseconds)));
 
-    private static async Task<Trial> Measure(FastDataGrid grid, SampleRow[] data, int trial, bool useCollationKeys)
+    private static async Task<Trial> Measure(FastDataGrid grid, SampleRow[] data, int trial, bool useCollationKeys, bool fresh)
     {
+        if (fresh) grid.ClearSort();
         var direction = trial % 2 == 0 ? ListSortDirection.Ascending : ListSortDirection.Descending;
         var selected = grid.SelectedItem;
         var gaps = new List<double>();

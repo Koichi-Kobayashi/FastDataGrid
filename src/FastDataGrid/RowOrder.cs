@@ -19,28 +19,120 @@ internal sealed class RowOrder(int[] sourceByView, int[] viewBySource, int colla
     };
 
     internal static RowOrder Build(object?[] keys, CompareInfo comparison, ListSortDirection direction,
-        CancellationToken token, bool useCollationKeys = true)
+        CancellationToken token, bool useCollationKeys = true, bool useParallel = true)
     {
         var preparationStart = Stopwatch.GetTimestamp();
         var collation = useCollationKeys && keys.Length >= 8_192 ? CollationKeys.TryCreate(keys, comparison, token) : null;
         var preparationMs = useCollationKeys ? Stopwatch.GetElapsedTime(preparationStart).TotalMilliseconds : 0;
         var order = new int[keys.Length];
         for (var i = 0; i < order.Length; i++) order[i] = i;
-        var checks = 0;
         var descending = direction == ListSortDirection.Descending;
-        Array.Sort(order, (left, right) =>
+        int Compare(int left, int right)
         {
-            if ((checks++ & 4095) == 0) token.ThrowIfCancellationRequested();
             var first = descending ? right : left;
             var second = descending ? left : right;
             var result = collation is null ? CompareKeys(keys[first], keys[second], comparison) :
                 collation.Compare(first, second);
             return result != 0 ? result : left.CompareTo(right);
-        });
+        }
+        var workers = useParallel && order.Length >= 65_536 && Environment.ProcessorCount > 1
+            ? (Environment.ProcessorCount >= 4 ? 4 : 2) : 1;
+        order = SortIndices(order, Compare, workers, token);
+        return Create(order, collation?.ByteCount ?? 0, preparationMs, token);
+    }
+
+    internal RowOrder? ReorderIfSorted(object?[] keys, CompareInfo comparison, ListSortDirection previous,
+        ListSortDirection requested, CancellationToken token)
+    {
+        if (keys.Length != sourceByView.Length || keys.Length < 8_192) return null;
+        var reversed = previous == requested ? null : new int[keys.Length];
+        var descending = previous == ListSortDirection.Descending;
+        var groupStart = 0;
+        for (var view = 1; view < sourceByView.Length; view++)
+        {
+            if ((view & 4095) == 0) token.ThrowIfCancellationRequested();
+            var left = sourceByView[view - 1];
+            var right = sourceByView[view];
+            var ordered = descending ? CompareKeys(keys[right], keys[left], comparison) : CompareKeys(keys[left], keys[right], comparison);
+            if (ordered > 0 || ordered == 0 && left > right) return null;
+            if (ordered == 0 || reversed is null) continue;
+
+            // Reverse groups while keeping source order within each group of equal keys.
+            sourceByView.AsSpan(groupStart, view - groupStart).CopyTo(reversed.AsSpan(keys.Length - view));
+            groupStart = view;
+        }
+        token.ThrowIfCancellationRequested();
+        if (reversed is null) return new RowOrder(sourceByView, viewBySource, 0, 0);
+        sourceByView.AsSpan(groupStart).CopyTo(reversed);
+        return Create(reversed, 0, 0, token);
+    }
+
+    private static RowOrder Create(int[] order, int keyBytes, double preparationMs, CancellationToken token)
+    {
         var inverse = new int[order.Length];
         for (var i = 0; i < order.Length; i++) inverse[order[i]] = i;
         token.ThrowIfCancellationRequested();
-        return new RowOrder(order, inverse, collation?.ByteCount ?? 0, preparationMs);
+        return new RowOrder(order, inverse, keyBytes, preparationMs);
+    }
+
+    private static int[] SortIndices(int[] order, Comparison<int> compare, int workers, CancellationToken token)
+    {
+        if (workers == 1)
+        {
+            SortRange(order, 0, order.Length, compare, token);
+            return order;
+        }
+
+        var length = order.Length;
+        int Boundary(int part) => (int)((long)part * length / workers);
+        var options = new ParallelOptions { CancellationToken = token, MaxDegreeOfParallelism = workers };
+        Parallel.For(0, workers, options, part =>
+            SortRange(order, Boundary(part), Boundary(part + 1), compare, token));
+
+        var buffer = GC.AllocateUninitializedArray<int>(length);
+        for (var run = 1; run < workers; run *= 2)
+        {
+            var size = run;
+            Parallel.For(0, workers / (size * 2), options, pair =>
+            {
+                var first = pair * size * 2;
+                Merge(order, buffer, Boundary(first), Boundary(first + size), Boundary(first + size * 2), compare, token);
+            });
+            (order, buffer) = (buffer, order);
+        }
+        return order;
+    }
+
+    private static void SortRange(int[] order, int start, int end, Comparison<int> compare, CancellationToken token)
+    {
+        var checks = 0;
+        var comparer = Comparer<int>.Create((left, right) =>
+        {
+            if ((checks++ & 4095) == 0) token.ThrowIfCancellationRequested();
+            return compare(left, right);
+        });
+        try { Array.Sort(order, start, end - start, comparer); }
+        catch (InvalidOperationException error) when (error.InnerException is OperationCanceledException cancellation)
+        {
+            throw new OperationCanceledException(null, cancellation, token);
+        }
+    }
+
+    private static void Merge(int[] source, int[] destination, int start, int middle, int end,
+        Comparison<int> compare, CancellationToken token)
+    {
+        var left = start;
+        var right = middle;
+        var output = start;
+        while (left < middle && right < end)
+        {
+            if ((output & 4095) == 0) token.ThrowIfCancellationRequested();
+            destination[output++] = compare(source[left], source[right]) <= 0 ? source[left++] : source[right++];
+        }
+        if (left < middle)
+            source.AsSpan(left, middle - left).CopyTo(destination.AsSpan(output));
+        else
+            source.AsSpan(right, end - right).CopyTo(destination.AsSpan(output));
     }
 
     private static int CompareKeys(object? left, object? right, CompareInfo comparison)

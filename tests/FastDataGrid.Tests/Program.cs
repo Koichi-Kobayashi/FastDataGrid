@@ -55,10 +55,12 @@ internal static partial class Program
                 await AutomationScrollLimits();
                 await AutomationSelectionTests();
                 await AutomationVirtualizationTests();
+                await AutomationUnindexedKeys();
                 await AutomationClientLifetime();
                 await SelectionPreviewTests();
                 await ScrollDrawingTests();
                 CollationOrdering();
+                await SortingUpdatedKeys();
                 await SortingTests();
                 Console.WriteLine($"PASS: {checks} assertions in STA host, plus external UIA assertions.");
                 app.Shutdown(0);
@@ -633,10 +635,28 @@ internal static partial class Program
 
         var multipleBlocks = Enumerable.Range(0, 65_537)
             .Select(i => (object?)names[(i * 11) % names.Length]).ToArray();
-        var reference = RowOrder.Build(multipleBlocks, japanese, ListSortDirection.Descending, default, useCollationKeys: false);
+        var reference = RowOrder.Build(multipleBlocks, japanese, ListSortDirection.Descending, default,
+            useCollationKeys: false, useParallel: false);
         var parallel = RowOrder.Build(multipleBlocks, japanese, ListSortDirection.Descending, default);
         Equal(true, parallel.CollationKeyBytes > 0);
         Equal(true, Enumerable.Range(0, multipleBlocks.Length).All(i => reference.SourceAt(i) == parallel.SourceAt(i)));
+        var reversed = parallel.ReorderIfSorted(multipleBlocks, japanese, ListSortDirection.Descending,
+            ListSortDirection.Ascending, default)!;
+        var ascending = RowOrder.Build(multipleBlocks, japanese, ListSortDirection.Ascending, default,
+            useCollationKeys: false, useParallel: false);
+        Equal(0, reversed.CollationKeyBytes);
+        Equal(true, Enumerable.Range(0, multipleBlocks.Length).All(i =>
+            ascending.SourceAt(i) == reversed.SourceAt(i) && reversed.ViewOf(reversed.SourceAt(i)) == i));
+
+        var changedKeys = Enumerable.Range(0, 8192).Select(i => (object?)i).ToArray();
+        var numeric = RowOrder.Build(changedKeys, japanese, ListSortDirection.Ascending, default);
+        changedKeys[0] = int.MaxValue;
+        Equal(null, numeric.ReorderIfSorted(changedKeys, japanese, ListSortDirection.Ascending,
+            ListSortDirection.Descending, default));
+        var numericDescending = RowOrder.Build(changedKeys, japanese, ListSortDirection.Descending, default);
+        Array.Fill(changedKeys, 0);
+        Equal(null, numericDescending.ReorderIfSorted(changedKeys, japanese, ListSortDirection.Descending,
+            ListSortDirection.Ascending, default)); // New ties must use source order.
     }
 
     private static async Task SortingTests()
@@ -752,6 +772,29 @@ internal static partial class Program
         finally { window.Close(); }
     }
 
+    private static async Task SortingUpdatedKeys()
+    {
+        var rows = Enumerable.Range(0, 9_000).Select(i => new Row(i.ToString(), $"key-{i:D5}")).ToArray();
+        var grid = new FastDataGrid { ItemsSource = rows };
+        var column = new FastDataGridTextColumn { SortKeySelector = item => ((Row)item!).Name };
+        grid.Columns.Add(column);
+        grid.SelectedIndex = 100;
+        var timing = default(SortTimings);
+        Equal(true, await grid.SortCoreAsync(column, ListSortDirection.Ascending, default, reportTimings: t => timing = t));
+        Equal(true, timing.CollationKeyBytes > 0);
+        Equal(true, await grid.SortCoreAsync(column, ListSortDirection.Descending, default, reportTimings: t => timing = t));
+        Equal(0, timing.CollationKeyBytes);
+        Equal(rows[^1], grid.Row(0));
+        Equal(rows[100], grid.SelectedItem);
+
+        rows[^1].Name = "AA";
+        Equal(true, await grid.SortCoreAsync(column, ListSortDirection.Ascending, default, reportTimings: t => timing = t));
+        Equal(true, timing.CollationKeyBytes > 0);
+        Equal(rows[^1], grid.Row(0));
+        Equal(rows[0], grid.Row(1));
+        Equal(rows[100], grid.SelectedItem);
+    }
+
     private sealed record SortableRow(string Id, int? Score);
 
     private static async Task Lifecycle()
@@ -801,6 +844,12 @@ internal static partial class Program
         if (stage == "scroll-pattern")
         {
             RunScrollClient(grid);
+            Console.WriteLine($"PASS: {stage}, {checks} external UIA assertions");
+            return;
+        }
+        if (stage == "unindexed-keys")
+        {
+            RunUnindexedKeysClient(grid);
             Console.WriteLine($"PASS: {stage}, {checks} external UIA assertions");
             return;
         }

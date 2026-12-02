@@ -117,3 +117,28 @@ dotnet run -c Release --no-build --project benchmarks/FastDataGrid.Benchmarks --
 | 入力優先度のタイマーが実行された間隔 p95 / 最大 | 16.7 / 31.7 ms | 16.9 / 36.8 ms |
 
 文字列の照合キー準備は中央値716.9 msでした。一時領域は照合キー35.2 MiBと位置配列3.8 MiBで、ソートが終わると参照を保持しません。応答性は、8 ms 間隔で要求した Dispatcher の Input 優先度のタイマーで計測しました。画面への物理的な提示時刻は計測区間に含まれません。
+
+### 分割ソートと同じ列の再ソート
+
+```powershell
+dotnet run -c Release --no-build --project benchmarks/FastDataGrid.Benchmarks -- --sort-fresh artifacts/sort-fresh.json
+dotnet run -c Release --no-build --project benchmarks/FastDataGrid.Benchmarks -- --sort artifacts/sort-repeat.json
+```
+
+同じ100万行の名前列で、変更前後を同一環境の Release ビルドで比較しました。初回相当では毎回ソートを解除し、方向切り替えでは同じ列で昇順・降順を交互に指定しました。各方式の最初の試行を除外し、3試行の中央値を示します。
+
+| ソート開始から WPF Rendering まで | 変更前 | 変更後 |
+| --- | ---: | ---: |
+| 初回相当 | 2,683 ms | 1,468 ms |
+| 同じ列の昇順・降順切り替え | 2,683 ms | 638 ms |
+
+初回相当では最大4並列で位置配列を分割ソートし、マージ用の整数配列を一時的に追加します。100万行で約3.8 MiBです。同じ列の再ソートでは、最新の値を読み取り、前回の順序が同値行の順序も含めて有効か検証します。有効な順序を逆向きにするときは同値行のまとまりを単位に反転します。
+
+### 索引なしの UI Automation 行検索
+
+100万行の末尾付近を、索引を指定せず、別プロセスから `FindItemByProperty()` で検索しました。各キー種別でウォームアップ後に20回計測した中央値です。
+
+| キー | 変更前 | 変更後 |
+| --- | ---: | ---: |
+| 数字 | 104.09 ms | 53.30 ms |
+| 日本語と記号を含むキー | 312.76 ms | 31.34 ms |
