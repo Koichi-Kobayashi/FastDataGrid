@@ -1,12 +1,90 @@
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using FastDataGrid.Demo;
 
 namespace FastDataGrid.Tests;
 
 internal static partial class Program
 {
+    private static async Task ColumnSelectionHighlightTests()
+    {
+        var grid = new FastDataGrid { ItemsSource = new[] { "a", "b", "c" } };
+        var icon = new FastDataGridImageColumn { Width = 48, ShowSelectionHighlight = true };
+        var name = new FastDataGridTextColumn { Width = 110, ShowSelectionHighlight = true };
+        var details = new FastDataGridTextColumn { Width = 120 };
+        grid.Columns.Add(icon);
+        grid.Columns.Add(name);
+        grid.Columns.Add(details);
+        grid.Columns.Add(new FastDataGridTextColumn { Width = 360 });
+        var surface = grid.Surface;
+        var counters = surface.EnableSelectionPreview(retainBackground: true);
+        var window = new Window { Width = 360, Height = 280, Content = grid, ShowInTaskbar = false };
+        try
+        {
+            await Paint(window.Show);
+            var background = Pixel(Capture(surface), 22, 0);
+            var draws = counters.BodyDraws;
+            var formats = counters.TextFormats;
+            await Paint(() => grid.SelectedIndex = 0);
+            var pixels = Capture(surface);
+            var selected = Pixel(pixels, 22, 0);
+            Equal(false, background == selected);
+            Equal(selected, Pixel(pixels, 195, 0));
+            await Paint(() => grid.HighlightSelectionByColumn = true);
+            pixels = Capture(surface);
+            Equal(selected, Pixel(pixels, 22, 0));
+            Equal(selected, Pixel(pixels, 95, 0));
+            Equal(background, Pixel(pixels, 195, 0));
+            await Paint(() => name.ShowSelectionHighlight = false);
+            Equal(background, Pixel(Capture(surface), 95, 0));
+            await Paint(() => name.ShowSelectionHighlight = true);
+            Equal(draws, counters.BodyDraws);
+            Equal(formats, counters.TextFormats);
+
+            await Paint(() => grid.Columns.Move(1, 2));
+            pixels = Capture(surface);
+            Equal(selected, Pixel(pixels, 22, 0));
+            Equal(background, Pixel(pixels, 95, 0));
+            Equal(selected, Pixel(pixels, 195, 0));
+            await Paint(() => grid.ScrollToOffsets(70, 0));
+            pixels = Capture(surface);
+            Equal(background, Pixel(pixels, 25, 0));
+            Equal(selected, Pixel(pixels, 130, 0));
+            Equal(background, Pixel(pixels, 225, 0));
+            await Paint(() => name.Width = 150);
+            Equal(selected, Pixel(Capture(surface), 225, 0));
+
+            draws = counters.BodyDraws;
+            formats = counters.TextFormats;
+            await Paint(() => surface.ShowMarquee(new(270, 61, 30, 30), new(1, 2), append: false));
+            pixels = Capture(surface);
+            Equal(background, Pixel(pixels, 130, 0));
+            Equal(selected, Pixel(pixels, 130, 1));
+            Equal(background, Pixel(pixels, 25, 1));
+            Equal(0, grid.SelectedIndex);
+            await Paint(() =>
+            {
+                surface.ClearMarquee();
+                grid.ApplyMarqueeSelection(new(1, 2), append: false, towardsStart: false);
+            });
+            Equal(selected, Pixel(Capture(surface), 130, 1));
+            Equal(1, grid.SelectedIndex);
+            Equal(draws, counters.BodyDraws);
+            Equal(formats, counters.TextFormats);
+        }
+        finally { window.Close(); }
+
+        uint Pixel(byte[] pixels, double x, int row)
+        {
+            var dpi = VisualTreeHelper.GetDpi(surface);
+            var stride = (int)Math.Ceiling(surface.ActualWidth * dpi.DpiScaleX) * 4;
+            var y = (int)((GridSurface.HeaderHeight + row * grid.RowHeight + 4) * dpi.DpiScaleY);
+            return BitConverter.ToUInt32(pixels, y * stride + (int)(x * dpi.DpiScaleX) * 4);
+        }
+    }
+
     private static async Task MarqueeSelectionTests()
     {
         const int total = 1_000_000;

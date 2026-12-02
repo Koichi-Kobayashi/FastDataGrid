@@ -23,6 +23,8 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
     private bool drawQueued;
     private SelectionPreview? selectionPreview;
     private readonly DrawingGroup selectionDrawing = new();
+    private List<(double Left, double Width)>? selectionSpans;
+    private (double Offset, double Width)? selectionSpanViewport;
     private readonly DrawingGroup marqueeDrawing = new();
     private IndexRange? marqueeRows;
     private bool marqueeAppend;
@@ -274,6 +276,35 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
             UpdateSelectionDrawing();
     }
 
+    internal void InvalidateSelectionColumns() => selectionSpanViewport = null;
+
+    private List<(double Left, double Width)> VisibleSelectionSpans()
+    {
+        var viewport = (HorizontalOffset, ViewportWidth);
+        var spans = selectionSpans ??= [];
+        if (selectionSpanViewport == viewport) return spans;
+        selectionSpanViewport = viewport;
+        spans.Clear();
+
+        // Dragging and selection changes reuse the same horizontal geometry. Merge adjacent
+        // columns so a contiguous highlight needs only one drawing per selected row range.
+        var columns = VisibleColumns;
+        for (var column = columns.Start; column < columns.End;)
+        {
+            if (!grid.Columns[column].ShowSelectionHighlight)
+            {
+                column++;
+                continue;
+            }
+            var start = column++;
+            while (column < columns.End && grid.Columns[column].ShowSelectionHighlight) column++;
+            var left = Math.Max(0, grid.Layout.Start(start) - HorizontalOffset);
+            var right = Math.Min(ViewportWidth, grid.Layout.Start(column) - HorizontalOffset);
+            if (right > left) spans.Add((left, right - left));
+        }
+        return spans;
+    }
+
     private void UpdateSelectionDrawing()
     {
         if (marqueeRows is null && grid.SelectedRows.Count == 0 && grid.FocusedRow < 0 &&
@@ -304,6 +335,10 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
     {
         var rows = VisibleRows;
         if (rows.Start == rows.End || ViewportWidth <= 0) return;
+        // Keep the full-width path independent of column layout and use the same spans
+        // for the committed selection, marquee preview and keyboard focus outline.
+        var spans = grid.HighlightSelectionByColumn ? VisibleSelectionSpans() : null;
+        if (spans is { Count: 0 }) return;
         var preview = marqueeRows is { } drag ? new IndexRange(Math.Max(rows.Start, drag.Start), Math.Min(rows.End, drag.End)) : default;
         var hasPreview = preview.Start < preview.End;
         if ((marqueeRows is null || marqueeAppend) && grid.SelectedRows.Count > 0)
@@ -311,17 +346,26 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
             {
                 if (hasPreview)
                 {
-                    DrawSelectedRows(context, range.Start, Math.Min(range.End, preview.Start));
-                    DrawSelectedRows(context, Math.Max(range.Start, preview.End), range.End);
+                    DrawSelectedRows(context, range.Start, Math.Min(range.End, preview.Start), spans);
+                    DrawSelectedRows(context, Math.Max(range.Start, preview.End), range.End, spans);
                 }
                 else
-                    DrawSelectedRows(context, range.Start, range.End);
+                    DrawSelectedRows(context, range.Start, range.End, spans);
             }
-        if (hasPreview) DrawSelectedRows(context, preview.Start, preview.End);
+        if (hasPreview) DrawSelectedRows(context, preview.Start, preview.End, spans);
         if (marqueeRows is not null) return;
         var focused = grid.FocusedRow;
         if (focused < rows.Start || focused >= rows.End) return;
         var focusBounds = RowBounds(focused, focused + 1);
+        if (spans is null)
+            DrawFocusOutline(context, focusBounds);
+        else
+            foreach (var (left, width) in spans)
+                DrawFocusOutline(context, new Rect(left, focusBounds.Y, width, focusBounds.Height));
+    }
+
+    private static void DrawFocusOutline(DrawingContext context, Rect focusBounds)
+    {
         if (focusBounds.Height > 1 && focusBounds.Width > 1)
         {
             focusBounds.Inflate(-0.5, -0.5);
@@ -329,9 +373,15 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
         }
     }
 
-    private void DrawSelectedRows(DrawingContext context, int start, int end)
+    private void DrawSelectedRows(DrawingContext context, int start, int end, List<(double Left, double Width)>? spans)
     {
-        if (start < end) context.DrawRectangle(SelectionBrush, null, RowBounds(start, end));
+        if (start >= end) return;
+        var bounds = RowBounds(start, end);
+        if (spans is null)
+            context.DrawRectangle(SelectionBrush, null, bounds);
+        else
+            foreach (var (left, width) in spans)
+                context.DrawRectangle(SelectionBrush, null, new Rect(left, bounds.Y, width, bounds.Height));
     }
 
     private Rect RowBounds(int start, int end)

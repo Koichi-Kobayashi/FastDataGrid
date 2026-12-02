@@ -12,12 +12,23 @@ public abstract class FastDataGridColumn : INotifyPropertyChanged
     private double width = 160;
     private Binding? binding;
     private bool canUserSort = true;
+    private bool showSelectionHighlight;
     private Func<object?, object?>? sortKeySelector;
     private readonly Dictionary<(Type Type, string Property), PropertyDescriptor?> properties = new();
 
     public string Header { get => header; set { header = value ?? ""; Changed(nameof(Header)); } }
     public string AutomationId { get => automationId; set { automationId = value; Changed(nameof(AutomationId)); } }
     public bool CanStartMarqueeSelection { get; set; }
+    public bool ShowSelectionHighlight
+    {
+        get => showSelectionHighlight;
+        set
+        {
+            if (showSelectionHighlight == value) return;
+            showSelectionHighlight = value;
+            Changed(nameof(ShowSelectionHighlight));
+        }
+    }
     public double Width
     {
         get => width;

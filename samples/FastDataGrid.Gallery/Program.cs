@@ -157,8 +157,13 @@ internal sealed class GalleryWindow : Window
         if (adapter.Element is FastDataGrid grid)
         {
             grid.CanUserMarqueeSelect = true;
+            grid.HighlightSelectionByColumn = true;
             foreach (var column in grid.Columns)
-                column.CanStartMarqueeSelection = column.AutomationId is not ("Icon-0" or "Name-1");
+            {
+                var isFileColumn = column.AutomationId is "Icon-0" or "Name-1";
+                column.ShowSelectionHighlight = isFileColumn;
+                column.CanStartMarqueeSelection = !isFileColumn;
+            }
             if (columnLayouts.TryGetValue(activeColumnProfile, out var layout) && layout is not null)
                 grid.RestoreColumnLayout(layout);
         }

@@ -196,6 +196,7 @@ public sealed partial class FastDataGrid : Decorator
             Layout.Append(Columns[^1].Width);
         else
             Layout.Reset(Columns);
+        surface.InvalidateSelectionColumns();
         CheckSortColumns();
         InvalidateIdentity();
         Refresh();
@@ -211,9 +212,17 @@ public sealed partial class FastDataGrid : Decorator
 
     private void ColumnChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(FastDataGridColumn.ShowSelectionHighlight))
+        {
+            // Changing the highlighted columns affects only the selection layer.
+            surface.InvalidateSelectionColumns();
+            surface.SelectionAppearanceChanged();
+            return;
+        }
         if (e.PropertyName == nameof(FastDataGridColumn.Width))
         {
             Layout.Reset(Columns);
+            surface.InvalidateSelectionColumns();
             AutomationViewportChanged();
         }
         if (sender is FastDataGridColumn column && e.PropertyName is nameof(FastDataGridColumn.Binding)

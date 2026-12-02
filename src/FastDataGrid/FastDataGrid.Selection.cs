@@ -27,6 +27,16 @@ public sealed class FastDataGridSelectionChangedEventArgs : RoutedEventArgs
 
 public sealed partial class FastDataGrid
 {
+    public static readonly DependencyProperty HighlightSelectionByColumnProperty = DependencyProperty.Register(
+        nameof(HighlightSelectionByColumn), typeof(bool), typeof(FastDataGrid),
+        new FrameworkPropertyMetadata(false, (sender, _) => ((FastDataGrid)sender).surface.SelectionAppearanceChanged()));
+
+    public bool HighlightSelectionByColumn
+    {
+        get => (bool)GetValue(HighlightSelectionByColumnProperty);
+        set => SetValue(HighlightSelectionByColumnProperty, value);
+    }
+
     private readonly RowSelection selection = new();
     private int primaryIndex = -1;
     private int currentIndex = -1;

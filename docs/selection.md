@@ -47,6 +47,10 @@ Release、96 DPI、7列で計測しました。100万行のインデックス付
 | 変更可能・文字キャッシュなし | 43.32 / 58.30 ms | 0.37 / 1.06 ms |
 
 Rendering コールバックへの到達は WPF 内の計測点です。物理画面への提示や、利用側が `SelectedItems` を全件列挙するコストは含みません。
+## 選択色を表示する列
+
+選択色を特定の列だけに表示するには、グリッドの `HighlightSelectionByColumn` と、色を表示する列の `ShowSelectionHighlight` を有効にします。選択状態は行単位で、クリック、キーボード、矩形のプレビューと確定後に同じ列を強調します。既定は行全体の表示です。Gallery の FastDataGrid はアイコン列と名前列を強調します。
+
 ## 矩形選択
 
 `CanUserMarqueeSelect="True"` を設定すると、Extended モードで本文の空白と、`CanStartMarqueeSelection="True"` を設定した列から矩形選択を始められます。Gallery はアイコン列と名前列を除外しています。開始可否は列オブジェクトに設定するため、列を並べ替えても維持されます。
