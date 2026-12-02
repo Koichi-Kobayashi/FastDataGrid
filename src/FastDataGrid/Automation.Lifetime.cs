@@ -31,6 +31,7 @@ internal sealed partial class FastDataGridAutomationPeer
         placeholder?.Expire();
         placeholder = null;
         parts.Clear();
+        headerGroup = null;
         ResetChildrenCache();
 
         if (oldParts is null && GetParent() is null) return;

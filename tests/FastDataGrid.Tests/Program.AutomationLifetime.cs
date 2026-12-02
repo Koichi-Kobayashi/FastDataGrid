@@ -117,7 +117,8 @@ internal static partial class Program
         using var reader = new StreamReader(pipe, leaveOpen: true);
         using var writer = new StreamWriter(pipe, leaveOpen: true) { AutoFlush = true };
         var held = new List<(AutomationElement Cell, AutomationElement Row, AutomationElement Placeholder,
-            GridItemPattern Item, GridPattern Grid, ScrollPattern Scroll, ScrollItemPattern ScrollItem)>();
+            GridItemPattern Item, GridPattern Grid, ScrollPattern Scroll, ScrollItemPattern ScrollItem,
+            TablePattern Table, TableItemPattern TableItem, AutomationElement Header)>();
         while (reader.ReadLine() is { } command && command != "exit")
         {
             if (command == "closed")
@@ -130,6 +131,9 @@ internal static partial class Program
                 CheckUnavailable(() => _ = last.Grid.Current.RowCount);
                 CheckUnavailable(() => _ = last.Scroll.Current.VerticalScrollPercent);
                 CheckUnavailable(last.ScrollItem.ScrollIntoView);
+                CheckUnavailable(() => _ = last.Table.Current.GetColumnHeaders());
+                CheckUnavailable(() => _ = last.TableItem.Current.GetColumnHeaderItems());
+                CheckUnavailable(() => _ = last.Header.Current.Name);
                 writer.WriteLine("stale");
                 continue;
             }
@@ -151,7 +155,11 @@ internal static partial class Program
             Equal(true, placeholder.TryGetCurrentPattern(VirtualizedItemPattern.Pattern, out _));
             var scroll = (ScrollPattern)grid.GetCurrentPattern(ScrollPattern.Pattern);
             var scrollItem = (ScrollItemPattern)row.GetCurrentPattern(ScrollItemPattern.Pattern);
-            held.Add((firstCell, row, placeholder, item, gridPattern, scroll, scrollItem));
+            var table = (TablePattern)grid.GetCurrentPattern(TablePattern.Pattern);
+            var tableItem = (TableItemPattern)firstCell.GetCurrentPattern(TableItemPattern.Pattern);
+            var header = tableItem.Current.GetColumnHeaderItems().Single();
+            Equal(header, table.Current.GetColumnHeaders().Single());
+            held.Add((firstCell, row, placeholder, item, gridPattern, scroll, scrollItem, table, tableItem, header));
             writer.WriteLine("held");
         }
         GC.KeepAlive(held);

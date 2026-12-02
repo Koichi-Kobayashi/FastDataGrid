@@ -4,13 +4,13 @@
 
 | 要素 | 主な属性とパターン |
 | --- | --- |
-| グリッド | WPF の AutomationProperties による Name、AutomationId、HelpText、LabeledBy。グリッド自身のフォーカス・有効・表示状態。Grid、Selection、ItemContainer、Scroll |
+| グリッド | WPF の AutomationProperties による Name、AutomationId、HelpText、LabeledBy。グリッド自身のフォーカス・有効・表示状態。Grid、Table、Selection、ItemContainer、Scroll |
 | 行 | Name、AutomationId、DataItem、可視部分の物理スクリーン座標、IsOffscreen、IsEnabled。SelectionItem、ScrollItem |
 | 仮想行 | ItemContainer から取得。行の実体化に使う VirtualizedItem |
-| セル | 省略前の表示文字列を Name に使用。AutomationId、Text、物理座標、IsOffscreen、IsEnabled。GridItem（行・列、1×1、ContainingGrid） |
-| ヘッダー | ヘッダーの文字列を Name に使用。AutomationId、HeaderItem、物理座標、IsOffscreen、IsEnabled |
+| セル | 省略前の表示文字列を Name に使用。AutomationId、Text、物理座標、IsOffscreen、IsEnabled。GridItem（行・列、1×1、ContainingGrid）、TableItem |
+| ヘッダー | Header の配下に列ごとの HeaderItem を公開。ヘッダーの文字列を Name に使用。AutomationId、物理座標、IsOffscreen、IsEnabled |
 
-行・セルは Content / Control View、ヘッダーは Control View に出ます。論理要素の操作フォーカスは Phase 1 ではグリッド側が持ちます。Gallery のコントロール切り替え、件数、データセット、テーマ、行高、列数、更新、計測などは AutomationId と Name を設定しています。
+行・セルは Content / Control View、可視ヘッダーは Control View に出ます。論理要素の操作フォーカスはグリッド側が持ちます。Gallery のコントロール切り替え、件数、データセット、テーマ、行高、列数、更新、計測などは AutomationId と Name を設定しています。
 
 ## 識別と仮想化
 
@@ -20,12 +20,23 @@
 
 `ItemContainerPattern.FindItemByProperty()` は表示順に `AutomationId`、`Name`、`SelectionItemPattern.IsSelectedProperty` で行を検索します。プロパティに `null` を指定すると次の行を取得します。検索中のスクロール位置は維持されます。画面外の結果は仮想行として返り、`VirtualizedItemPattern.Realize()` を呼ぶとその行がスクロール表示され、同じ要素で選択やセルの参照ができます。別の行を取得する前に必要な仮想行を実体化してください。
 
-既定の行 ID は元データの位置から直接検索できます。カスタムキーを使う場合は、`RowAutomationIdLookup` にエスケープ前のキーから現在の元データの位置（未検出は `-1`）を返すデリゲートを設定できます。デリゲートを省略すると検索キーを一度デコードし、表示順に元のキーと照合します。Table、Value、Invoke のパターンと個別の構造・値変更イベントは今後の対象です。
+既定の行 ID は元データの位置から直接検索できます。カスタムキーを使う場合は、`RowAutomationIdLookup` にエスケープ前のキーから現在の元データの位置（未検出は `-1`）を返すデリゲートを設定できます。デリゲートを省略すると検索キーを一度デコードし、表示順に元のキーと照合します。Value、Invoke のパターンと個別の構造・値変更イベントは今後の対象です。
 
 - [WPF 標準 DataGridAutomationPeer](https://github.com/dotnet/wpf/blob/v10.0.0/src/Microsoft.DotNet.Wpf/src/PresentationFramework/System/Windows/Automation/Peers/DataGridAutomationPeer.cs)
 - [UIA ItemContainer パターン](https://learn.microsoft.com/windows/win32/winauto/uiauto-implementingitemcontainer)
 - [UIA 仮想項目パターン](https://learn.microsoft.com/windows/win32/winauto/uiauto-implementingvirtualizeditem)
 - [UIA 仮想化ガイド](https://learn.microsoft.com/windows/win32/winauto/uiauto-workingwithvirtualizeditems)
+
+## 表と列見出し
+
+`TablePattern.Current.GetColumnHeaders()` は現在の列順で全列の見出しを返します。各セルの `TableItemPattern.Current.GetColumnHeaderItems()` は対応する列見出しを1件返し、列を並べ替えた場合は新しい列位置に対応します。行見出しは空配列で、表の主方向は `RowMajor` です。
+
+画面外の見出しは要求された時点で Raw View に追加され、見出しの取得でスクロール位置は変わりません。見出しの参照に必要なピア数は列数に応じ、行とセルの描画は表示範囲に限られます。
+
+- [UIA Table パターン](https://learn.microsoft.com/windows/win32/winauto/uiauto-implementingtable)
+- [UIA TableItem プロバイダー](https://learn.microsoft.com/windows/win32/api/uiautomationcore/nn-uiautomationcore-itableitemprovider)
+
+Windows 11 の Narrator で、Gallery のファイル一覧（1,000行・100列）を確認しました。`Ctrl+Alt+Home` で先頭セルへ移動し、`Ctrl+Alt+→` で「名前 / Name」と「更新日時」のセルに移動すると、セル値と列見出しが読み上げられました。`Ctrl+Alt+Shift+↑` による列見出しの単独読み上げも、Narrator のスピーチの要約で確認しました。 [Narrator の表操作](https://support.microsoft.com/en-us/accessibility/windows/narrator/welcome-to-the-new-standard-keyboard-layout-for-narrator)
 
 ## スクロール
 
@@ -80,7 +91,7 @@ Gallery のボタンと計測結果は次のコマンドで検証できます。
 dotnet run -c Release --no-build --project tests/FastDataGrid.Tests -- --gallery samples/FastDataGrid.Gallery/bin/Release/net10.0-windows/FastDataGrid.Gallery.exe
 ```
 
-Friendly のインプロセス経路なら `RowCount`、`Columns`、`ScrollIntoView`、`HitTestCell` をドライバーから操作できます。UIA 経路はウィンドウハンドルから論理要素を探します。Accessibility Insights、Inspect.exe、FlaUI、Friendly および Narrator での互換性確認は残っています。多モニター間の DPI 切り替えは未検証です。UIA クライアントの有無による実測の詳細は [ベンチマーク](benchmarking.md) を参照してください。
+Friendly のインプロセス経路なら `RowCount`、`Columns`、`ScrollIntoView`、`HitTestCell` をドライバーから操作できます。UIA 経路はウィンドウハンドルから論理要素を探します。Accessibility Insights、Inspect.exe、FlaUI、Friendly での互換性、多モニター間の DPI 切り替えは今後の確認項目です。UIA クライアントの有無による実測の詳細は [ベンチマーク](benchmarking.md) を参照してください。
 
 
 

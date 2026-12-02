@@ -282,6 +282,14 @@ internal static partial class Program
             Equal(true, items.Reads - readsBeforeScrollPattern < 3500);
             grid.ClearSelection();
 
+            await Paint(() => grid.ScrollToOffsets(0, 0));
+            var readsBeforeTable = items.Reads;
+            await External(window, "table");
+            Equal(0d, grid.HorizontalOffset);
+            Equal(0d, grid.VerticalOffset);
+            Equal(visuals, Comparison.VisualCount(grid));
+            Equal(true, items.Reads - readsBeforeTable < 500);
+
             var readBefore = items.Reads;
             await Paint(() => grid.ScrollIntoView(999_999, 399));
             Equal(999_999, grid.Surface.VisibleRows.End - 1);
@@ -841,6 +849,12 @@ internal static partial class Program
     {
         var w = AutomationElement.FromHandle(new nint(handle));
         var grid = Find(w, "ProbeGrid") ?? throw new Exception("AutomationId ProbeGrid was not found.");
+        if (stage == "table")
+        {
+            RunTableClient(grid);
+            Console.WriteLine($"PASS: {stage}, {checks} external UIA assertions");
+            return;
+        }
         if (stage == "scroll-pattern")
         {
             RunScrollClient(grid);
@@ -875,6 +889,10 @@ internal static partial class Program
             var header = Find(grid, "column-key/c0")!;
             Equal("Header 0", header.Current.Name);
             Equal(header.Current.BoundingRectangle.Left, movedCell.Current.BoundingRectangle.Left);
+            var table = (TablePattern)grid.GetCurrentPattern(TablePattern.Pattern);
+            var movedItem = (TableItemPattern)movedCell.GetCurrentPattern(TableItemPattern.Pattern);
+            Equal(header, movedItem.Current.GetColumnHeaderItems().Single());
+            Equal(header, table.Current.GetColumnHeaders()[2]);
             var selection = (SelectionPattern)grid.GetCurrentPattern(SelectionPattern.Pattern);
             Equal("row-key/999999", selection.Current.GetSelection().Single().Current.AutomationId);
             Console.WriteLine($"PASS: {stage}, {checks} external UIA assertions");

@@ -78,6 +78,9 @@ internal static partial class Program
         Equal(true, before.HorizontalViewSize is > 0 and < 100);
         Equal(true, before.VerticalViewSize is > 0 and < 100);
         var first = Find(grid, "row-key/0")!;
+        var firstCell = Find(grid, "row-key/0/column-key/c1")!;
+        var tableItem = (TableItemPattern)firstCell.GetCurrentPattern(TableItemPattern.Pattern);
+        var firstHeader = tableItem.Current.GetColumnHeaderItems().Single();
         var scrollItem = (ScrollItemPattern)first.GetCurrentPattern(ScrollItemPattern.Pattern);
         var selection = (SelectionPattern)grid.GetCurrentPattern(SelectionPattern.Pattern);
         Equal(first, selection.Current.GetSelection().Single());
@@ -120,6 +123,12 @@ internal static partial class Program
         Near(100, scroll.Current.VerticalScrollPercent);
         var lastCell = Find(grid, "row-key/999999/column-key/c399")!;
         Equal(false, lastCell.Current.IsOffscreen);
+        Equal(firstHeader, tableItem.Current.GetColumnHeaderItems().Single());
+        Equal(true, firstHeader.Current.IsOffscreen);
+        var lastTableItem = (TableItemPattern)lastCell.GetCurrentPattern(TableItemPattern.Pattern);
+        var lastHeader = lastTableItem.Current.GetColumnHeaderItems().Single();
+        Equal("column-key/c399", lastHeader.Current.AutomationId);
+        Equal(false, lastHeader.Current.IsOffscreen);
         Equal(true, first.Current.IsOffscreen);
         Equal(0, selection.Current.GetSelection().Length);
 
