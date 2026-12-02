@@ -17,6 +17,7 @@ public abstract class FastDataGridColumn : INotifyPropertyChanged
 
     public string Header { get => header; set { header = value ?? ""; Changed(nameof(Header)); } }
     public string AutomationId { get => automationId; set { automationId = value; Changed(nameof(AutomationId)); } }
+    public bool CanStartMarqueeSelection { get; set; }
     public double Width
     {
         get => width;

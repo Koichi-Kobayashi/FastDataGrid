@@ -3,6 +3,8 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -152,9 +154,14 @@ internal sealed class GalleryWindow : Window
         adapter = Comparison.Create((GridKind)kind.SelectedIndex, (int)height.SelectedItem, (int)columns.SelectedItem, dark,
             office: dataset.SelectedIndex == 1);
         activeColumnProfile = FormattableString.Invariant($"{dataset.SelectedIndex}:{columns.SelectedItem}");
-        if (adapter.Element is FastDataGrid grid && columnLayouts.TryGetValue(activeColumnProfile, out var layout) &&
-            layout is not null)
-            grid.RestoreColumnLayout(layout);
+        if (adapter.Element is FastDataGrid grid)
+        {
+            grid.CanUserMarqueeSelect = true;
+            foreach (var column in grid.Columns)
+                column.CanStartMarqueeSelection = column.AutomationId is not ("Icon-0" or "Name-1");
+            if (columnLayouts.TryGetValue(activeColumnProfile, out var layout) && layout is not null)
+                grid.RestoreColumnLayout(layout);
+        }
         adapter.SetItems(rows);
         viewport.Child = adapter.Element;
         ShowStatus();
@@ -212,10 +219,25 @@ internal sealed class GalleryWindow : Window
 
     private static ComboBox Choice<T>(string id, string name, T[] options, int index)
     {
-        var box = new ComboBox { ItemsSource = options, SelectedIndex = index, MinWidth = 102, Padding = new(7, 4, 7, 4) };
+        var box = new GalleryComboBox { ItemsSource = options, SelectedIndex = index, MinWidth = 102, Padding = new(7, 4, 7, 4) };
         AutomationProperties.SetAutomationId(box, id);
         AutomationProperties.SetName(box, name);
         return box;
+    }
+
+    private sealed class GalleryComboBox : ComboBox
+    {
+        protected override AutomationPeer OnCreateAutomationPeer() => new GalleryComboBoxAutomationPeer(this);
+    }
+
+    private sealed class GalleryComboBoxAutomationPeer(ComboBox owner) : ComboBoxAutomationPeer(owner)
+    {
+        public override object? GetPattern(PatternInterface patternInterface)
+        {
+            var provider = base.GetPattern(patternInterface);
+            // WPF returns the closed ComboBox peer itself for Scroll, although it lacks IScrollProvider.
+            return patternInterface == PatternInterface.Scroll && provider is not IScrollProvider ? null : provider;
+        }
     }
 
     private static void AddSetting(Panel panel, string name, ComboBox box)

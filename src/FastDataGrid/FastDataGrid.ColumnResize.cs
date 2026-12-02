@@ -81,6 +81,14 @@ public sealed partial class FastDataGrid
                 CancelColumnHeaderPress();
             e.Handled = true;
         }
+        else if (marquee is { } drag)
+        {
+            if (e.LeftButton == MouseButtonState.Pressed)
+                UpdateMarquee(drag, e.GetPosition(surface));
+            else
+                CancelMarquee();
+            e.Handled = true;
+        }
     }
 
     protected override async void OnMouseLeftButtonUp(MouseButtonEventArgs e)
@@ -105,6 +113,7 @@ public sealed partial class FastDataGrid
         if (IsMouseCaptured) return;
         columnResize = null;
         CancelColumnHeaderPress();
+        CancelMarquee();
     }
 
     private static void ResizeColumn(ColumnResize resize, double x) =>

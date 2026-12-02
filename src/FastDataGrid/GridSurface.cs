@@ -23,6 +23,9 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
     private bool drawQueued;
     private SelectionPreview? selectionPreview;
     private readonly DrawingGroup selectionDrawing = new();
+    private readonly DrawingGroup marqueeDrawing = new();
+    private IndexRange? marqueeRows;
+    private bool marqueeAppend;
     private static readonly SolidColorBrush SelectionBrush = CreateSelectionBrush();
     private static readonly Pen FocusPen = CreateFocusPen();
 
@@ -231,6 +234,7 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
         }
         for (var row = rows.Start; row < rows.End; row++)
             DrawRow(context, style, columns, row, HorizontalOffset, HeaderHeight + row * grid.RowHeight - VerticalOffset);
+        context.DrawDrawing(marqueeDrawing);
         context.Pop();
     }
 
@@ -272,21 +276,49 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
 
     private void UpdateSelectionDrawing()
     {
-        if (grid.SelectedRows.Count == 0 && grid.FocusedRow < 0 && selectionDrawing.Children.Count == 0) return;
+        if (marqueeRows is null && grid.SelectedRows.Count == 0 && grid.FocusedRow < 0 &&
+            selectionDrawing.Children.Count == 0) return;
         using var context = selectionDrawing.Open();
         DrawSelection(context);
+    }
+
+    internal void ShowMarquee(Rect bounds, IndexRange rows, bool append)
+    {
+        using (var context = marqueeDrawing.Open())
+            context.DrawRectangle(SelectionBrush, FocusPen, bounds);
+        if (marqueeRows == rows && marqueeAppend == append) return;
+        marqueeRows = rows;
+        marqueeAppend = append;
+        SelectionAppearanceChanged();
+    }
+
+    internal void ClearMarquee()
+    {
+        if (marqueeRows is null) return;
+        using (marqueeDrawing.Open()) { }
+        marqueeRows = null;
+        SelectionAppearanceChanged();
     }
 
     private void DrawSelection(DrawingContext context)
     {
         var rows = VisibleRows;
         if (rows.Start == rows.End || ViewportWidth <= 0) return;
-        if (grid.SelectedRows.Count > 0)
+        var preview = marqueeRows is { } drag ? new IndexRange(Math.Max(rows.Start, drag.Start), Math.Min(rows.End, drag.End)) : default;
+        var hasPreview = preview.Start < preview.End;
+        if ((marqueeRows is null || marqueeAppend) && grid.SelectedRows.Count > 0)
             foreach (var range in grid.SelectedViewRanges(rows))
             {
-                var bounds = RowBounds(range.Start, range.End);
-                if (bounds.Height > 0) context.DrawRectangle(SelectionBrush, null, bounds);
+                if (hasPreview)
+                {
+                    DrawSelectedRows(context, range.Start, Math.Min(range.End, preview.Start));
+                    DrawSelectedRows(context, Math.Max(range.Start, preview.End), range.End);
+                }
+                else
+                    DrawSelectedRows(context, range.Start, range.End);
             }
+        if (hasPreview) DrawSelectedRows(context, preview.Start, preview.End);
+        if (marqueeRows is not null) return;
         var focused = grid.FocusedRow;
         if (focused < rows.Start || focused >= rows.End) return;
         var focusBounds = RowBounds(focused, focused + 1);
@@ -295,6 +327,11 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
             focusBounds.Inflate(-0.5, -0.5);
             context.DrawRectangle(null, FocusPen, focusBounds);
         }
+    }
+
+    private void DrawSelectedRows(DrawingContext context, int start, int end)
+    {
+        if (start < end) context.DrawRectangle(SelectionBrush, null, RowBounds(start, end));
     }
 
     private Rect RowBounds(int start, int end)
@@ -453,11 +490,13 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
 
     internal int HitBodyRow(Point point)
     {
-        if (point.X < 0 || point.X >= ViewportWidth || point.Y < HeaderHeight ||
-            point.Y >= HeaderHeight + ViewportHeight) return -1;
+        if (!IsBodyPoint(point)) return -1;
         var row = (long)((point.Y - HeaderHeight + VerticalOffset) / grid.RowHeight);
         return row < grid.RowCount ? (int)row : -1;
     }
+
+    internal bool IsBodyPoint(Point point) =>
+        point.X >= 0 && point.X < ViewportWidth && point.Y >= HeaderHeight && point.Y < HeaderHeight + ViewportHeight;
 
     internal Rect Bounds(int row, int column)
     {

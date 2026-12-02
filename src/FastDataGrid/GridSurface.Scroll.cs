@@ -109,6 +109,7 @@ internal sealed partial class GridSurface
         context.PushClip(new RectangleGeometry(region));
         context.DrawDrawing(selectionDrawing);
         context.DrawDrawing(retainedCells);
+        context.DrawDrawing(marqueeDrawing);
         context.Pop();
         context.DrawRectangle(style.Palette.Header, null, new Rect(0, 0, ViewportWidth, HeaderHeight));
         context.DrawDrawing(retainedHeaders);

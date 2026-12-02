@@ -57,6 +57,7 @@ internal static partial class Program
                 await AutomationVirtualizationTests();
                 await AutomationUnindexedKeys();
                 await AutomationClientLifetime();
+                await MarqueeSelectionTests();
                 await SelectionPreviewTests();
                 await ScrollDrawingTests();
                 CollationOrdering();
@@ -1126,7 +1127,20 @@ internal static partial class Program
                 Equal(1000, pattern.Current.RowCount);
                 Equal(7, pattern.Current.ColumnCount);
                 foreach (var id in new[] { "ComparisonControl", "RowCount", "Dataset", "Theme", "ColumnCount", "RowHeight" })
-                    Equal(true, Find(window, id) is not null);
+                {
+                    var choice = WaitFor(() => Find(window, id));
+                    Equal(ControlType.ComboBox, choice.Current.ControlType);
+                    Equal(false, choice.GetCurrentPropertyValue(AutomationElement.IsScrollPatternAvailableProperty));
+                    Equal(true, choice.TryGetCurrentPattern(SelectionPattern.Pattern, out _));
+                    var dropdown = (ExpandCollapsePattern)choice.GetCurrentPattern(ExpandCollapsePattern.Pattern);
+                    Equal(ExpandCollapseState.Collapsed, dropdown.Current.ExpandCollapseState);
+                }
+                var dataset = WaitFor(() => Find(window, "Dataset"));
+                var datasetDropdown = (ExpandCollapsePattern)dataset.GetCurrentPattern(ExpandCollapsePattern.Pattern);
+                datasetDropdown.Expand();
+                WaitFor(() => datasetDropdown.Current.ExpandCollapseState == ExpandCollapseState.Expanded ? dataset : null);
+                datasetDropdown.Collapse();
+                WaitFor(() => datasetDropdown.Current.ExpandCollapseState == ExpandCollapseState.Collapsed ? dataset : null);
                 Invoke(window, "AddRow");
                 WaitFor(() => pattern.Current.RowCount == 1001 ? grid : null);
                 Invoke(window, "RemoveRow");

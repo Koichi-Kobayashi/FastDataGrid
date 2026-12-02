@@ -69,6 +69,8 @@ public sealed partial class FastDataGrid : Decorator
                 peer.NotifyScrollChanged(change);
         };
         Child = scroll;
+        AddHandler(PreviewMouseLeftButtonUpEvent, new MouseButtonEventHandler(OnMarqueeMouseUp), handledEventsToo: true);
+        IsEnabledChanged += (_, _) => { if (!IsEnabled) CancelMarquee(); };
         Columns.CollectionChanged += ColumnsChanged;
         Loaded += (_, _) =>
         {
@@ -77,6 +79,7 @@ public sealed partial class FastDataGrid : Decorator
         };
         Unloaded += (_, _) =>
         {
+            CancelMarquee();
             if (UIElementAutomationPeer.FromElement(this) is FastDataGridAutomationPeer peer)
             {
                 Revision++;
@@ -224,6 +227,7 @@ public sealed partial class FastDataGrid : Decorator
     private void InvalidateIdentity()
     {
         Revision++;
+        CancelMarquee();
         AutomationViewportChanged();
     }
 
@@ -270,6 +274,12 @@ public sealed partial class FastDataGrid : Decorator
     {
         base.OnKeyDown(e);
         if (e.Handled) return;
+        if (e.Key == Key.Escape && marquee is not null)
+        {
+            CancelMarquee();
+            e.Handled = true;
+            return;
+        }
         var modifiers = Keyboard.Modifiers;
         if (HandleSelectionKey(e.Key, modifiers))
         {
@@ -303,6 +313,11 @@ public sealed partial class FastDataGrid : Decorator
             return;
         }
         var row = surface.HitBodyRow(position);
+        if (e.ClickCount == 1 && TryBeginMarquee(position, row, Keyboard.Modifiers))
+        {
+            e.Handled = true;
+            return;
+        }
         if (row < 0) return;
         var revision = Revision;
         Focus();

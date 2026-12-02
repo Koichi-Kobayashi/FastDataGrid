@@ -35,7 +35,7 @@ public sealed partial class FastDataGrid
     private void UpdateColumnHeaderPress(ColumnHeaderPress press, Point position)
     {
         if (!ReferenceEquals(headerPress, press)) return;
-        press.HasMoved |= PastColumnDragThreshold(press.Origin, position);
+        press.HasMoved |= PastDragThreshold(press.Origin, position);
         if (!press.HasMoved || !CanUserReorderColumns) return;
         var slot = IsColumnDropPoint(position) ? Layout.InsertionSlot(position.X + HorizontalOffset) : -1;
         double? indicator = slot >= 0 && MoveIndex(press.Index, slot) != press.Index
@@ -53,7 +53,7 @@ public sealed partial class FastDataGrid
 
     private Task CompleteColumnHeaderPress(ColumnHeaderPress press, Point position)
     {
-        var moved = press.HasMoved || PastColumnDragThreshold(press.Origin, position);
+        var moved = press.HasMoved || PastDragThreshold(press.Origin, position);
         ClearColumnHeaderPress();
         try
         {
@@ -103,7 +103,7 @@ public sealed partial class FastDataGrid
         surface.ViewportWidth >= 2 && position.X >= 0 && position.X < surface.ViewportWidth &&
         position.Y >= 0 && position.Y < Math.Min(GridSurface.HeaderHeight, surface.ActualHeight);
 
-    private static bool PastColumnDragThreshold(Point origin, Point position) =>
+    private static bool PastDragThreshold(Point origin, Point position) =>
         Math.Abs(position.X - origin.X) >= SystemParameters.MinimumHorizontalDragDistance ||
         Math.Abs(position.Y - origin.Y) >= SystemParameters.MinimumVerticalDragDistance;
 

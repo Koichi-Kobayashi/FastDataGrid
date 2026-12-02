@@ -32,6 +32,8 @@ WPF の .NET 10 プロジェクトから `src/FastDataGrid/FastDataGrid.csproj` 
 
 ヘッダーの中央をドラッグすると挿入位置が線で表示され、ドロップで `Columns` の順序が変わります。表示範囲の左右端では、ドラッグ中に横へスクロールします。ユーザーによる列の並べ替えを無効にするには `CanUserReorderColumns="False"` を設定します。
 
+矩形で行を選択するには、グリッドの `CanUserMarqueeSelect` と開始を許可する列の `CanStartMarqueeSelection` を有効にします。Gallery の既定の列順では、アイコン列と名前列より右の列が開始対象です。
+
 列の並び順と幅は `CaptureColumnLayout()` で取得できます。各列に一意で安定した `AutomationId` を設定し、次回起動時に列を定義してから保存した値を `RestoreColumnLayout(...)` に渡します。復元は保存内容に対応する列の位置と幅に適用します。追加された列やIDが空欄・重複した列は現在の位置と幅を保ち、不正な幅は現在値を使います。
 
 ダークテーマには `GridPalette.SetPalette(grid, GridPalette.Dark)` と、継承可能な `Control.ForegroundProperty` に明るいブラシを設定します。Gallery は Per-Monitor V2 を宣言し、描画面は DPI 変更時にテキストキャッシュを更新します。文字の形成とフォールバックは WPF に委ねます。

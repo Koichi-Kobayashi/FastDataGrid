@@ -149,6 +149,7 @@ public sealed partial class FastDataGrid
 
     private void UpdateMode(DataGridSelectionMode previousMode)
     {
+        if (SelectionMode != DataGridSelectionMode.Extended) CancelMarquee();
         if (SelectionMode == DataGridSelectionMode.Single && selection.Count > 1) SelectOnly(primaryIndex);
         if (UIElementAutomationPeer.FromElement(this) is FastDataGridAutomationPeer peer)
             peer.NotifySelectionModeChanged(previousMode == DataGridSelectionMode.Extended);
@@ -156,6 +157,7 @@ public sealed partial class FastDataGrid
 
     private void PublishSelection(int previousCount, bool changed, int preferredIndex, int changedSource = -1, bool removed = false)
     {
+        CancelMarquee();
         primaryIndex = selection.Contains(preferredIndex) ? preferredIndex :
             rowOrder is null || selection.Count == 0 ? selection.First : SelectedSourcesInViewOrder().First();
         if (changed) selectionVersion++;
