@@ -12,6 +12,8 @@ internal static class IndexedItems
 {
     internal static IIndexedItems Create(IEnumerable? source)
     {
+        // Keep indexed sources live so a large list can be opened without walking or copying it.
+        // A sequence without an index is materialized once to support repeated viewport lookups.
         if (source is null) return new ListItems(Array.Empty<object>());
         if (source is IList list) return new ListItems(list);
         var contract = source.GetType().GetInterfaces().FirstOrDefault(type =>

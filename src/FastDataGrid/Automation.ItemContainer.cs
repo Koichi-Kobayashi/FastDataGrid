@@ -52,6 +52,7 @@ internal sealed partial class FastDataGridAutomationPeer
     private void PromoteVisiblePlaceholder()
     {
         if (placeholder is not { } row || row.ViewRow < rows.Start || row.ViewRow >= rows.End) return;
+        // Preserve the provider already held by the client when the row enters the visible tree.
         row.Promote();
         parts[(row.ViewRow, -1)] = row;
         placeholder = null;
@@ -95,6 +96,7 @@ internal sealed partial class FastDataGridAutomationPeer
         var key = Uri.UnescapeDataString(encodedKey);
         if (Grid.RowAutomationIdLookup is { } lookup)
             return MatchAtSource(start, lookup(key), id);
+        // Compare decoded keys so the fallback scan avoids escaping every candidate ID.
         if (key.Length == 0 || Uri.EscapeDataString(key) != encodedKey) return -1;
 
         // URI escaping replaces malformed UTF-16 with U+FFFD. Preserve those existing IDs as well.

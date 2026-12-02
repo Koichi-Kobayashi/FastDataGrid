@@ -43,6 +43,7 @@ internal sealed partial class GridSurface
             RequestDraw();
             return;
         }
+        // Fold input between render passes into one update at the latest requested offsets.
         if (scrollDrawQueued) return;
         scrollDrawQueued = true;
         Dispatcher.InvokeAsync(() =>
@@ -68,6 +69,7 @@ internal sealed partial class GridSurface
         if (columnsChanged || rows != drawnRows)
         {
             if (IsLoaded) grid.ObserveRows(rows);
+            // Keep drawings for overlapping rows. Evict departing rows to bound the cache by the viewport.
             if (!columnsChanged)
             {
                 for (var row = drawnRows.Start; row < Math.Min(drawnRows.End, rows.Start); row++)
@@ -92,6 +94,7 @@ internal sealed partial class GridSurface
                     context.Pop();
                 }
         }
+        // When the visible ranges stay the same, translation is enough to move cell and header content.
         cellsOffset.X = headersOffset.X = columnOrigin - HorizontalOffset;
         cellsOffset.Y = HeaderHeight + rows.Start * grid.RowHeight - VerticalOffset;
         UpdateSelectionDrawing();

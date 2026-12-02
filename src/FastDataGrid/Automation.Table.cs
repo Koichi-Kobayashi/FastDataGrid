@@ -80,6 +80,7 @@ internal sealed partial class FastDataGridAutomationPeer
 
         internal IRawElementProviderSimple? GetProvider(int index)
         {
+            // Connect an explicitly requested offscreen header to the raw tree before returning its provider.
             var visible = Grid.Surface.VisibleColumns;
             if (!includeAll && (index < visible.Start || index >= visible.End) && requested.Add(index))
                 ResetChildrenCache();

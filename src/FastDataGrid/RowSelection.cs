@@ -2,6 +2,7 @@ namespace FastDataGrid;
 
 internal sealed class RowSelection
 {
+    // Keep sorted, merged source-index ranges so selecting every row needs only one entry.
     private List<IndexRange> ranges = [];
     internal int Count { get; private set; }
     internal int First => Count == 0 ? -1 : ranges[0].Start;

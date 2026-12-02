@@ -101,6 +101,7 @@ public abstract class FastDataGridColumn : INotifyPropertyChanged
                 var key = (value.GetType(), segment);
                 if (!properties.TryGetValue(key, out var property))
                 {
+                    // Reuse descriptor lookups and bound the cache for columns that see many row types.
                     property = TypeDescriptor.GetProperties(key.Item1).Find(segment, false);
                     if (properties.Count >= 256) properties.Clear();
                     properties[key] = property;

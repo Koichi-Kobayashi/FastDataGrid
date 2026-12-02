@@ -27,6 +27,7 @@ internal static partial class Program
             for (var i = 0; i < 30; i++)
                 closed.Add(await QueryAndClose(reader, writer));
 
+            // Check collection before the external client exits and releases its automation references.
             await WaitForCollection(closed);
             Equal(false, client.HasExited);
             Equal("stale", await ClientCommand(reader, writer, "closed"));

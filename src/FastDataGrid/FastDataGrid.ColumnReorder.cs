@@ -55,6 +55,7 @@ public sealed partial class FastDataGrid
     {
         var moved = press.HasMoved || PastDragThreshold(press.Origin, position);
         ClearColumnHeaderPress();
+        // The same header press sorts as a click or commits a column move after crossing the drag threshold.
         try
         {
             if (moved)

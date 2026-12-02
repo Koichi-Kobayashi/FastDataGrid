@@ -39,6 +39,7 @@ internal sealed partial class FastDataGridAutomationPeer
         CheckScrollEnabled();
         var horizontal = HorizontalAxis;
         var vertical = VerticalAxis;
+        // Validate both axes before committing either offset so rejected requests leave the viewport intact.
         var x = horizontal.ScrollBy(horizontalAmount, GridSurface.HorizontalLineSize, nameof(horizontalAmount));
         var y = vertical.ScrollBy(verticalAmount, Grid.RowHeight, nameof(verticalAmount));
         Grid.Surface.SetOffsets(x, y);
@@ -61,6 +62,7 @@ internal sealed partial class FastDataGridAutomationPeer
     internal void NotifyScrollChanged(ScrollChangedEventArgs change)
     {
         if (detached || !ListenerExists(AutomationEvents.PropertyChanged)) return;
+        // Derive the previous metrics from WPF's deltas to publish only properties that changed.
         ScrollAxis horizontal = new(change.ExtentWidth, change.ViewportWidth, change.HorizontalOffset);
         ScrollAxis vertical = new(change.ExtentHeight, change.ViewportHeight, change.VerticalOffset);
         NotifyAxis(horizontal, new(horizontal.Extent - change.ExtentWidthChange,

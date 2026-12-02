@@ -30,6 +30,7 @@ internal sealed record GalleryColumnLayouts(
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            // Finish writing before replacing the previous settings file so a failed write leaves it readable.
             using (var stream = File.Open(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 JsonSerializer.Serialize(stream, this);
             File.Move(temporary, path, overwrite: true);

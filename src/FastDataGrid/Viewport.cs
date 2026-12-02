@@ -4,6 +4,7 @@ internal readonly record struct IndexRange(int Start, int End)
 {
     internal static IndexRange Rows(int count, double offset, double height, double rowHeight)
     {
+        // Include partially visible rows at either edge and keep End exclusive for drawing loops.
         var start = (int)Math.Min(count, Math.Floor(offset / rowHeight));
         return height <= 0 ? new(start, start) :
             new(start, (int)Math.Min(count, Math.Ceiling((offset + height) / rowHeight)));
@@ -12,6 +13,7 @@ internal readonly record struct IndexRange(int Start, int End)
 
 internal sealed class ColumnLayout
 {
+    // Cumulative edges let hit testing and viewport lookup share an O(log n) search.
     private readonly List<double> edges = [0];
     internal double Extent => edges[^1];
     internal double Start(int column) => edges[column];

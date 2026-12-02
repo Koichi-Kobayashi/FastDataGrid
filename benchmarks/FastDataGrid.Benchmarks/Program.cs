@@ -63,6 +63,7 @@ internal static class Program
                 {
                     Console.WriteLine($"{kind}  {count:N0} rows  {columns} columns  UIA={uia}");
                     var workerPath = output + ".worker.json";
+                    // Give each scenario fresh process state so earlier controls cannot warm its caches.
                     using var worker = Start("--worker", kind.ToString(), count.ToString(), repeats.ToString(),
                         frames.ToString(), columns.ToString(), uia.ToString(), workerPath);
                     if (!worker.WaitForExit(240_000))
@@ -184,6 +185,7 @@ internal static class Program
             var cpuStart = process.TotalProcessorTime;
             var scrollStart = Stopwatch.GetTimestamp();
             var previousFrame = await Comparison.NextFrame();
+            // WPF may raise Rendering before the queued retained scene has consumed the requested offset.
             Func<bool>? renderedRequestedOffset = adapter.Element is FastDataGrid fast
                 ? () => fast.Surface.IsScrollDrawingCurrent
                 : null;

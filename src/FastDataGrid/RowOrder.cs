@@ -6,6 +6,7 @@ namespace FastDataGrid;
 
 internal sealed class RowOrder(int[] sourceByView, int[] viewBySource, int collationKeyBytes, double collationMilliseconds)
 {
+    // Keep both mappings so drawing and finding selected or focused items are constant-time lookups.
     internal int SourceAt(int view) => sourceByView[view];
     internal int ViewOf(int source) => viewBySource[source];
     internal int CollationKeyBytes { get; } = collationKeyBytes;
@@ -33,6 +34,7 @@ internal sealed class RowOrder(int[] sourceByView, int[] viewBySource, int colla
             var second = descending ? left : right;
             var result = collation is null ? CompareKeys(keys[first], keys[second], comparison) :
                 collation.Compare(first, second);
+            // Keep original source order for equal keys in both sort directions.
             return result != 0 ? result : left.CompareTo(right);
         }
         var workers = useParallel && order.Length >= 65_536 && Environment.ProcessorCount > 1
@@ -89,6 +91,7 @@ internal sealed class RowOrder(int[] sourceByView, int[] viewBySource, int colla
         Parallel.For(0, workers, options, part =>
             SortRange(order, Boundary(part), Boundary(part + 1), compare, token));
 
+        // Each pass merges disjoint ranges and reuses the same scratch array on the next pass.
         var buffer = GC.AllocateUninitializedArray<int>(length);
         for (var run = 1; run < workers; run *= 2)
         {
@@ -187,6 +190,7 @@ internal sealed class RowOrder(int[] sourceByView, int[] viewBySource, int colla
             foreach (var value in source)
                 if (value is not null && (value is not string text || text.Length > MaxStringLength)) return null;
 
+            // Size the packed collation keys first so the sort can fall back before allocating over budget.
             var offsets = new int[source.Length + 1];
             var byteBudget = MemoryBudget - offsets.Length * sizeof(int);
             var blocks = (source.Length - 1) / BlockLength + 1;
