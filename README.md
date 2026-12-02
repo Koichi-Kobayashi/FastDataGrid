@@ -32,6 +32,8 @@ WPF の .NET 10 プロジェクトから `src/FastDataGrid/FastDataGrid.csproj` 
 
 ヘッダーの中央をドラッグすると挿入位置が線で表示され、ドロップで `Columns` の順序が変わります。表示範囲の左右端では、ドラッグ中に横へスクロールします。ユーザーによる列の並べ替えを無効にするには `CanUserReorderColumns="False"` を設定します。
 
+列の並び順と幅は `CaptureColumnLayout()` で取得できます。各列に一意で安定した `AutomationId` を設定し、次回起動時に列を定義してから保存した値を `RestoreColumnLayout(...)` に渡します。復元は保存内容に対応する列の位置と幅に適用します。追加された列やIDが空欄・重複した列は現在の位置と幅を保ち、不正な幅は現在値を使います。
+
 ダークテーマには `GridPalette.SetPalette(grid, GridPalette.Dark)` と、継承可能な `Control.ForegroundProperty` に明るいブラシを設定します。Gallery は Per-Monitor V2 を宣言し、描画面は DPI 変更時にテキストキャッシュを更新します。文字の形成とフォールバックは WPF に委ねます。
 
 ## 実行
@@ -43,7 +45,7 @@ dotnet run -c Release --no-build --project tests/FastDataGrid.Tests
 dotnet run -c Release --no-build --project benchmarks/FastDataGrid.Benchmarks -- artifacts/benchmark.json
 ```
 
-Gallery では標準 WPF DataGrid、セルテンプレートを簡素化した DataGrid、ListView + GridView、FastDataGrid を切り替えられます。100〜100万件、3〜1,000列、ファイル一覧・業務データ、テーマ、行高、行追加・削除、差し替え、一括 Reset を試せます。計測ボタンは準備済みコレクションの差し替えから WPF の描画コールバックと入力キュー到達までを表示します。
+Gallery では標準 WPF DataGrid、セルテンプレートを簡素化した DataGrid、ListView + GridView、FastDataGrid を切り替えられます。100〜100万件、3〜1,000列、ファイル一覧・業務データ、テーマ、行高、行追加・削除、差し替え、一括 Reset を試せます。FastDataGrid の列順と列幅はデータセットと列数ごとに保存し、次回起動時に復元します。保存先は `%LocalAppData%\FastDataGrid.Gallery\column-layouts.json` です。計測ボタンは準備済みコレクションの差し替えから WPF の描画コールバックと入力キュー到達までを表示します。
 
 ![FastDataGrid Gallery](docs/gallery.png)
 

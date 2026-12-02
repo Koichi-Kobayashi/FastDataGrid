@@ -4,6 +4,8 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
@@ -39,8 +41,11 @@ internal static class Program
             try
             {
                 Geometry();
+                ColumnLayoutState();
                 RowSelectionRanges();
                 SelectionDataChanges();
+                // Check collection before the suite exercises cross-process UI Automation.
+                await Lifecycle();
                 await WindowTests();
                 await AutomationSelectionTests();
                 await AutomationVirtualizationTests();
@@ -48,7 +53,6 @@ internal static class Program
                 await ScrollDrawingTests();
                 CollationOrdering();
                 await SortingTests();
-                await Lifecycle();
                 Console.WriteLine($"PASS: {checks} assertions in STA host, plus external UIA assertions.");
                 app.Shutdown(0);
             }
@@ -106,6 +110,36 @@ internal static class Program
         Equal(80d, declared.Layout.Extent);
         declared.Columns.Clear();
         Equal(0d, declared.Layout.Extent);
+    }
+
+    private static void ColumnLayoutState()
+    {
+        var grid = new FastDataGrid();
+        var first = new FastDataGridTextColumn { AutomationId = "name", Width = 120 };
+        var second = new FastDataGridTextColumn { AutomationId = "size", Width = 90 };
+        var added = new FastDataGridTextColumn { AutomationId = "new", Width = 70 };
+        var duplicate = new FastDataGridTextColumn { AutomationId = "duplicate", Width = 60 };
+        var anonymous = new FastDataGridTextColumn { Width = 25 };
+        foreach (var column in new[] { first, anonymous, added, second, duplicate, duplicate })
+            grid.Columns.Add(column);
+        Equal(true, grid.CaptureColumnLayout().SequenceEqual(
+            new FastDataGridColumnState[] { new("name", 120), new("new", 70), new("size", 90) }));
+
+        grid.RestoreColumnLayout(
+            [new("removed", 45), new("size", 105.5), new("new", 100), new("new", 200),
+             new("name", double.NaN), new("duplicate", 200), new("Name", 400), null!]);
+        Equal(true, grid.Columns.SequenceEqual(new[] { second, anonymous, added, first, duplicate, duplicate }));
+        Equal(105.5, second.Width);
+        Equal(120d, first.Width);
+        Equal(70d, added.Width);
+        Equal(60d, duplicate.Width);
+        Equal(25d, anonymous.Width);
+        var state = JsonSerializer.Deserialize<FastDataGridColumnState[]>(JsonSerializer.Serialize(grid.CaptureColumnLayout()))!;
+        var updates = 0;
+        grid.Columns.CollectionChanged += (_, _) => updates++;
+        grid.RestoreColumnLayout(state);
+        Equal(0, updates);
+        Equal(true, grid.CaptureColumnLayout().SequenceEqual(state));
     }
 
     private static void RowSelectionRanges()
@@ -270,18 +304,21 @@ internal static class Program
             await Paint(() => grid.ScrollToOffsets(0, 0));
             grid.SelectedIndex = 0;
             Equal("999999", ((Row)grid.SelectedItem!).Id);
+            var originalLayout = grid.CaptureColumnLayout();
             var readsBeforeMove = items.Reads;
-            await Paint(() => grid.Columns.Move(0, 2));
+            await Paint(() => grid.RestoreColumnLayout([originalLayout[1], originalLayout[2], originalLayout[0] with { Width = 165 }]));
             Equal(sortedColumn, grid.SortColumn);
             Equal((ListSortDirection?)ListSortDirection.Descending, grid.SortDirection);
             Equal("999999", ((Row)grid.SelectedItem!).Id);
+            Equal(165d, sortedColumn.Width);
             Equal("row-999999", grid.CellText(0, 2));
             Equal(grid.Surface.Bounds(-1, 2).Left, grid.Surface.Bounds(0, 2).Left);
             Equal(grid.Surface.Bounds(-1, 2).Right, grid.Surface.Bounds(0, 2).Right);
             Equal(visuals, Comparison.VisualCount(grid));
             Equal(true, items.Reads - readsBeforeMove < 250);
             await External(window, "column-reordered");
-            await Paint(() => grid.Columns.Move(2, 0));
+            await Paint(() => grid.RestoreColumnLayout(originalLayout));
+            Equal(140d, sortedColumn.Width);
 
             var row = new Row("stable", "original");
             var replacement = new ObservableCollection<Row> { row };
@@ -476,12 +513,11 @@ internal static class Program
         var items = new ObservableCollection<Row>(Enumerable.Range(0, 40)
             .Select(i => new Row(i.ToString(), $"髙橋・𠮷野 {i} 👩‍💻 العربية")));
         var grid = new FastDataGrid { ItemsSource = items };
-        var reads = 0;
         for (var i = 0; i < 3; i++)
             grid.Columns.Add(new FastDataGridTextColumn
             {
                 Header = $"Column {i}", Width = 260,
-                ValueSelector = item => { reads++; return ((Row)item!).Name; }
+                ValueSelector = item => ((Row)item!).Name
             });
         var window = new Window { Width = 460, Height = 280, Content = grid };
         var surface = grid.Surface;
@@ -491,15 +527,26 @@ internal static class Program
             var previousRows = surface.VisibleRows;
             var columns = surface.VisibleColumns;
             var visualCount = Comparison.VisualCount(grid);
-            reads = 0;
+            var originalDrawings = surface.RetainedRowDrawings.ToDictionary();
+            Equal(previousRows.End - previousRows.Start, originalDrawings.Count);
             await Paint(() => grid.ScrollToOffsets(12, 0));
             Equal(previousRows, surface.VisibleRows);
             Equal(columns, surface.VisibleColumns);
-            Equal(0, reads);
+            Equal(originalDrawings.Count, surface.RetainedRowDrawings.Count);
+            foreach (var (row, drawing) in originalDrawings)
+                Equal(drawing, surface.RetainedRowDrawings[row]);
 
             await Paint(() => grid.ScrollToOffsets(12, 2 * grid.RowHeight));
-            Equal(2, surface.VisibleRows.Start);
-            Equal(2 * (columns.End - columns.Start), reads);
+            var scrolledRows = surface.VisibleRows;
+            Equal(2, scrolledRows.Start);
+            Equal(previousRows.End + 2, scrolledRows.End);
+            Equal(scrolledRows.End - scrolledRows.Start, surface.RetainedRowDrawings.Count);
+            for (var row = scrolledRows.Start; row < previousRows.End; row++)
+                Equal(originalDrawings[row], surface.RetainedRowDrawings[row]);
+            for (var row = previousRows.Start; row < scrolledRows.Start; row++)
+                Equal(false, surface.RetainedRowDrawings.ContainsKey(row));
+            for (var row = previousRows.End; row < scrolledRows.End; row++)
+                Equal(true, surface.RetainedRowDrawings.ContainsKey(row));
             Equal(visualCount, Comparison.VisualCount(grid));
             var image = Capture(surface);
             await Paint(() => items[3].Name = "Updated visible row");
@@ -979,10 +1026,68 @@ internal static class Program
 
     private static int TestGallery(string executable)
     {
-        using var process = Process.Start(new ProcessStartInfo(Path.GetFullPath(executable))
+        var path = Path.GetTempFileName();
+        try
         {
-            UseShellExecute = false
-        })!;
+            File.WriteAllText(path, "{ broken json");
+            RunGallery(executable, path, window =>
+            {
+                var grid = WaitFor(() => Find(window, "GalleryGrid"));
+                var pattern = (GridPattern)grid.GetCurrentPattern(GridPattern.Pattern);
+                Equal(1000, pattern.Current.RowCount);
+                Equal(7, pattern.Current.ColumnCount);
+                foreach (var id in new[] { "ComparisonControl", "RowCount", "Dataset", "Theme", "ColumnCount", "RowHeight" })
+                    Equal(true, Find(window, id) is not null);
+                Invoke(window, "AddRow");
+                WaitFor(() => pattern.Current.RowCount == 1001 ? grid : null);
+                Invoke(window, "RemoveRow");
+                WaitFor(() => pattern.Current.RowCount == 1000 ? grid : null);
+                Invoke(window, "BulkUpdate");
+                WaitFor(() => Status(window).Contains("一括更新しました") ? grid : null);
+                Invoke(window, "Measure");
+                WaitFor(() => Status(window).Contains("Visual") ? grid : null);
+            });
+            var saved = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+            var profiles = saved["Profiles"]!.AsObject();
+            Equal(new FastDataGridColumnState("Name-1", 270),
+                profiles["0:7"]!.Deserialize<FastDataGridColumnState[]>()![1]);
+            saved["DatasetIndex"] = 1;
+            saved["ColumnCount"] = 3;
+            profiles["1:3"] = JsonSerializer.SerializeToNode(new FastDataGridColumnState[]
+            {
+                new("Name-1", 415), new("retired", 40), new("Modified-2", -1), new("Icon-0", 48)
+            });
+            File.WriteAllText(path, saved.ToJsonString());
+
+            RunGallery(executable, path, window =>
+            {
+                var grid = WaitFor(() => Find(window, "GalleryGrid"));
+                var pattern = (GridPattern)grid.GetCurrentPattern(GridPattern.Pattern);
+                Equal(3, pattern.Current.ColumnCount);
+                Equal("row-key/0/column-key/Name-1", pattern.GetItem(0, 0).Current.AutomationId);
+                Equal("row-key/0/column-key/Icon-0", pattern.GetItem(0, 2).Current.AutomationId);
+                var name = Find(grid, "column-key/Name-1")!.Current;
+                var icon = Find(grid, "column-key/Icon-0")!.Current;
+                Equal("伝票", name.Name);
+                Equal(true, Math.Abs(name.BoundingRectangle.Width / icon.BoundingRectangle.Width - 415d / 48) < 0.15);
+            });
+            var savedProfiles = JsonNode.Parse(File.ReadAllText(path))!["Profiles"]!;
+            Equal(true, savedProfiles["0:7"] is not null);
+            Equal(true, savedProfiles["1:3"]!.Deserialize<FastDataGridColumnState[]>()!.SequenceEqual(
+                new FastDataGridColumnState[] { new("Name-1", 415), new("Modified-2", 155), new("Icon-0", 48) }));
+            Console.WriteLine($"PASS: Gallery controls, measurement and column layout across restarts ({checks} assertions).");
+            return 0;
+        }
+        catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
+        finally { File.Delete(path); }
+    }
+
+    private static void RunGallery(string executable, string layoutPath, Action<AutomationElement> verify)
+    {
+        var start = new ProcessStartInfo(Path.GetFullPath(executable)) { UseShellExecute = false };
+        start.ArgumentList.Add("--layout-file");
+        start.ArgumentList.Add(layoutPath);
+        using var process = Process.Start(start)!;
         try
         {
             AutomationElement? window = null;
@@ -997,27 +1102,18 @@ internal static class Program
                 else
                     Thread.Sleep(40);
             }
-            var grid = WaitFor(() => Find(window, "GalleryGrid"));
-            var pattern = (GridPattern)grid.GetCurrentPattern(GridPattern.Pattern);
-            Equal(1000, pattern.Current.RowCount);
-            foreach (var id in new[] { "ComparisonControl", "RowCount", "Dataset", "Theme", "ColumnCount", "RowHeight" })
-                Equal(true, Find(window, id) is not null);
-            Invoke(window, "AddRow");
-            WaitFor(() => pattern.Current.RowCount == 1001 ? grid : null);
-            Invoke(window, "RemoveRow");
-            WaitFor(() => pattern.Current.RowCount == 1000 ? grid : null);
-            Invoke(window, "BulkUpdate");
-            WaitFor(() => Status(window).Contains("一括更新しました") ? grid : null);
-            Invoke(window, "Measure");
-            WaitFor(() => Status(window).Contains("Visual") ? grid : null);
-            Console.WriteLine($"PASS: Gallery controls, add/remove, reset and measurement ({checks} assertions).");
-            return 0;
+            verify(window);
+            if (!process.CloseMainWindow() || !process.WaitForExit(5000))
+                throw new TimeoutException("Gallery did not close normally.");
+            Equal(0, process.ExitCode);
         }
-        catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
         finally
         {
-            if (!process.HasExited && (!process.CloseMainWindow() || !process.WaitForExit(5000)))
+            if (!process.HasExited)
+            {
                 process.Kill();
+                process.WaitForExit(5000);
+            }
         }
     }
 

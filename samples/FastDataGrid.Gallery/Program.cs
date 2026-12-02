@@ -17,7 +17,14 @@ internal static class Program
     private static int Main(string[] args)
     {
         var app = new Application();
-        var window = new GalleryWindow();
+        var layoutPath = args switch
+        {
+            ["--screenshot", _] => null,
+            ["--layout-file", var file] => Path.GetFullPath(file),
+            _ => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "FastDataGrid.Gallery", "column-layouts.json")
+        };
+        var window = new GalleryWindow(layoutPath);
         if (args is ["--screenshot", var path])
             window.ContentRendered += async (_, _) =>
             {
@@ -61,13 +68,22 @@ internal sealed class GalleryWindow : Window
     private readonly ComboBox height = Choice("RowHeight", "行高", new[] { 24, 28, 36, 44 }, 1);
     private readonly ComboBox columns = Choice("ColumnCount", "列数", new[] { 3, 7, 30, 100, 1000 }, 1);
     private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap, FontSize = 13, Margin = new(0, 9, 0, 0) };
+    private readonly string? layoutPath;
+    private readonly Dictionary<string, FastDataGridColumnState[]> columnLayouts;
     private SampleCollection rows = new(Array.Empty<SampleRow>());
     private GridAdapter? adapter;
+    private string? activeColumnProfile;
     private int nextId;
     private int measurement;
 
-    internal GalleryWindow()
+    internal GalleryWindow(string? layoutPath)
     {
+        this.layoutPath = layoutPath;
+        var layouts = GalleryColumnLayouts.Load(layoutPath);
+        columnLayouts = layouts.Profiles;
+        if (layouts.DatasetIndex >= 0 && layouts.DatasetIndex < dataset.Items.Count)
+            dataset.SelectedIndex = layouts.DatasetIndex;
+        if (columns.Items.Contains(layouts.ColumnCount)) columns.SelectedItem = layouts.ColumnCount;
         Title = "FastDataGrid Gallery";
         Width = 1180;
         Height = 740;
@@ -129,14 +145,32 @@ internal sealed class GalleryWindow : Window
 
     private void Build()
     {
+        CaptureColumnLayout();
         var dark = theme.SelectedIndex == 1;
         canvas.Background = dark ? new SolidColorBrush(Color.FromRgb(12, 19, 30)) : new SolidColorBrush(Color.FromRgb(235, 241, 248));
         Foreground = dark ? Brushes.GhostWhite : new SolidColorBrush(Color.FromRgb(26, 44, 70));
         adapter = Comparison.Create((GridKind)kind.SelectedIndex, (int)height.SelectedItem, (int)columns.SelectedItem, dark,
             office: dataset.SelectedIndex == 1);
+        activeColumnProfile = FormattableString.Invariant($"{dataset.SelectedIndex}:{columns.SelectedItem}");
+        if (adapter.Element is FastDataGrid grid && columnLayouts.TryGetValue(activeColumnProfile, out var layout) &&
+            layout is not null)
+            grid.RestoreColumnLayout(layout);
         adapter.SetItems(rows);
         viewport.Child = adapter.Element;
         ShowStatus();
+    }
+
+    private void CaptureColumnLayout()
+    {
+        if (activeColumnProfile is { } profile && adapter?.Element is FastDataGrid grid)
+            columnLayouts[profile] = grid.CaptureColumnLayout();
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        CaptureColumnLayout();
+        new GalleryColumnLayouts(dataset.SelectedIndex, (int)columns.SelectedItem, columnLayouts).Save(layoutPath);
+        base.OnClosed(e);
     }
 
     private void ShowStatus(string note = "")

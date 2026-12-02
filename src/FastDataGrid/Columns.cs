@@ -22,13 +22,15 @@ public abstract class FastDataGridColumn : INotifyPropertyChanged
         get => width;
         set
         {
-            if (!double.IsFinite(value) || value < 1 || value > MaximumWidth)
+            if (!IsValidWidth(value))
                 throw new ArgumentOutOfRangeException(nameof(value));
             if (width == value) return;
             width = value;
             Changed(nameof(Width));
         }
     }
+
+    internal static bool IsValidWidth(double value) => double.IsFinite(value) && value is >= 1 and <= MaximumWidth;
 
     public Binding? Binding
     {

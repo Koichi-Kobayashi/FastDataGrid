@@ -34,6 +34,7 @@ internal sealed partial class GridSurface
     private bool UsesRetainedScroll => retainScrollDrawing && !layered && selectionPreview is not { RetainBackground: false };
     internal bool IsScrollDrawingCurrent => !UsesRetainedScroll || !retainedSceneDirty &&
         drawnHorizontalOffset == HorizontalOffset && drawnVerticalOffset == VerticalOffset;
+    internal IReadOnlyDictionary<int, DrawingGroup> RetainedRowDrawings => visibleRowDrawings;
 
     private void RequestScrollDraw()
     {
