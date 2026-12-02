@@ -12,6 +12,7 @@ internal sealed partial class FastDataGridAutomationPeer
     IRawElementProviderSimple? IItemContainerProvider.FindItemByProperty(
         IRawElementProviderSimple? startAfter, int propertyId, object? value)
     {
+        CheckAttached();
         UpdateParts();
         var start = 0;
         if (startAfter is not null)
@@ -44,6 +45,7 @@ internal sealed partial class FastDataGridAutomationPeer
     {
         placeholder?.Expire();
         placeholder = row;
+        if (row is not null) Track(row);
         ResetChildrenCache();
     }
 

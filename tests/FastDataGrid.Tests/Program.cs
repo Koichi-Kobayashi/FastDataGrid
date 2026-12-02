@@ -21,7 +21,7 @@ using FastDataGrid.Demo;
 
 namespace FastDataGrid.Tests;
 
-internal static class Program
+internal static partial class Program
 {
     private static int checks;
 
@@ -29,6 +29,11 @@ internal static class Program
     private static int Main(string[] args)
     {
         if (args is ["--gallery", var executable]) return TestGallery(executable);
+        if (args is ["--lifetime-client", var pipe])
+        {
+            try { RunLifetimeClient(pipe); return 0; }
+            catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
+        }
         if (args is ["--client", var handle, var stage, var scale])
         {
             try { RunClient(long.Parse(handle), stage, double.Parse(scale, System.Globalization.CultureInfo.InvariantCulture)); return 0; }
@@ -49,6 +54,7 @@ internal static class Program
                 await WindowTests();
                 await AutomationSelectionTests();
                 await AutomationVirtualizationTests();
+                await AutomationClientLifetime();
                 await SelectionPreviewTests();
                 await ScrollDrawingTests();
                 CollationOrdering();
@@ -765,13 +771,8 @@ internal static class Program
 
     private static async Task External(Window window, string stage)
     {
-        var start = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false };
-        if (Path.GetFileNameWithoutExtension(start.FileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
-            start.ArgumentList.Add(typeof(Program).Assembly.Location);
         var scale = VisualTreeHelper.GetDpi(window).DpiScaleX.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        foreach (var argument in new[] { "--client", new WindowInteropHelper(window).Handle.ToInt64().ToString(), stage, scale })
-            start.ArgumentList.Add(argument);
-        using var process = Process.Start(start)!;
+        using var process = StartTestClient("--client", new WindowInteropHelper(window).Handle.ToInt64().ToString(), stage, scale);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
         try { await process.WaitForExitAsync(timeout.Token); }
         catch (OperationCanceledException) { process.Kill(); throw; }

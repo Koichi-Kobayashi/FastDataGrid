@@ -18,15 +18,16 @@ internal sealed partial class FastDataGridAutomationPeer(FastDataGrid grid)
     protected override string GetClassNameCore() => nameof(FastDataGrid);
     protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.DataGrid;
     public override object? GetPattern(PatternInterface patternInterface) =>
-        patternInterface is PatternInterface.Grid or PatternInterface.Selection or PatternInterface.ItemContainer
+        !detached && patternInterface is (PatternInterface.Grid or PatternInterface.Selection or PatternInterface.ItemContainer)
             ? this : base.GetPattern(patternInterface);
-    int IGridProvider.RowCount => grid.RowCount;
-    int IGridProvider.ColumnCount => grid.Columns.Count;
-    bool ISelectionProvider.CanSelectMultiple => grid.SelectionMode == DataGridSelectionMode.Extended;
-    bool ISelectionProvider.IsSelectionRequired => false;
+    int IGridProvider.RowCount { get { CheckAttached(); return grid.RowCount; } }
+    int IGridProvider.ColumnCount { get { CheckAttached(); return grid.Columns.Count; } }
+    bool ISelectionProvider.CanSelectMultiple { get { CheckAttached(); return grid.SelectionMode == DataGridSelectionMode.Extended; } }
+    bool ISelectionProvider.IsSelectionRequired { get { CheckAttached(); return false; } }
 
     IRawElementProviderSimple[] ISelectionProvider.GetSelection()
     {
+        CheckAttached();
         if (grid.SelectedRows.Count == 0) return [];
         List<IRawElementProviderSimple>? providers = null;
         var visible = grid.Surface.VisibleRows;
@@ -45,6 +46,7 @@ internal sealed partial class FastDataGridAutomationPeer(FastDataGrid grid)
 
     internal void NotifySelectionModeChanged(bool previouslyMultiple)
     {
+        if (detached) return;
         if (ListenerExists(AutomationEvents.PropertyChanged))
             RaisePropertyChangedEvent(SelectionPatternIdentifiers.CanSelectMultipleProperty,
                 previouslyMultiple, ((ISelectionProvider)this).CanSelectMultiple);
@@ -52,6 +54,7 @@ internal sealed partial class FastDataGridAutomationPeer(FastDataGrid grid)
 
     internal void NotifySelectionChanged(int previousCount, int primaryRow, int changedRow, bool removed)
     {
+        if (detached) return;
         var invalidated = ListenerExists(AutomationEvents.SelectionPatternOnInvalidated);
         var count = grid.SelectedRows.Count;
         if (changedRow < 0 && count != 1)
@@ -77,6 +80,7 @@ internal sealed partial class FastDataGridAutomationPeer(FastDataGrid grid)
 
     IRawElementProviderSimple IGridProvider.GetItem(int row, int column)
     {
+        CheckAttached();
         ArgumentOutOfRangeException.ThrowIfNegative(row);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(row, grid.RowCount);
         ArgumentOutOfRangeException.ThrowIfNegative(column);
@@ -94,8 +98,9 @@ internal sealed partial class FastDataGridAutomationPeer(FastDataGrid grid)
         return ProviderFromPeer(Part(row, column));
     }
 
-    protected override List<AutomationPeer> GetChildrenCore()
+    protected override List<AutomationPeer>? GetChildrenCore()
     {
+        if (detached) return null;
         UpdateParts();
         PromoteVisiblePlaceholder();
         var children = new List<AutomationPeer>();
@@ -125,6 +130,7 @@ internal sealed partial class FastDataGridAutomationPeer(FastDataGrid grid)
         peer = column >= 0 && row >= 0
             ? new GridCellPeer(this, row, column, revision)
             : column < 0 ? new GridRowPeer(this, row, revision) : new GridPartPeer(this, row, column, revision);
+        Track(peer);
         if ((row < 0 || row >= rows.Start && row < rows.End) &&
             (column < 0 || column >= columns.Start && column < columns.End))
             parts.Add(key, peer);
@@ -133,6 +139,7 @@ internal sealed partial class FastDataGridAutomationPeer(FastDataGrid grid)
 
     internal void ResetViewport()
     {
+        if (detached) return;
         // WPF owns the cached child list. Leave viewport peers lazy when no provider is active.
         if (revision == grid.Revision && rows == grid.Surface.VisibleRows && columns == grid.Surface.VisibleColumns)
             return;
@@ -211,7 +218,11 @@ internal sealed partial class FastDataGridAutomationPeer(FastDataGrid grid)
         }
         protected override bool IsContentElementCore() => row >= 0;
         protected override bool IsControlElementCore() => true;
-        protected override bool IsEnabledCore() => Grid.IsEnabled;
+        protected override bool IsEnabledCore()
+        {
+            CheckAvailable();
+            return Grid.IsEnabled;
+        }
         protected override bool IsKeyboardFocusableCore() => false;
         protected override bool HasKeyboardFocusCore() => false;
         protected override bool IsPasswordCore() => false;
@@ -304,14 +315,17 @@ internal sealed partial class FastDataGridAutomationPeer(FastDataGrid grid)
     private sealed class GridCellPeer(FastDataGridAutomationPeer owner, int row, int column, long revision)
         : GridPartPeer(owner, row, column, revision), IGridItemProvider
     {
-        public override object? GetPattern(PatternInterface patternInterface) =>
-            patternInterface == PatternInterface.GridItem ? this : base.GetPattern(patternInterface);
+        public override object? GetPattern(PatternInterface patternInterface)
+        {
+            CheckAvailable();
+            return patternInterface == PatternInterface.GridItem ? this : base.GetPattern(patternInterface);
+        }
 
         int IGridItemProvider.Row { get { CheckAvailable(); return RowIndex; } }
         int IGridItemProvider.Column { get { CheckAvailable(); return ColumnIndex; } }
-        int IGridItemProvider.RowSpan => 1;
-        int IGridItemProvider.ColumnSpan => 1;
-        IRawElementProviderSimple IGridItemProvider.ContainingGrid => ProviderFromPeer(Owner);
+        int IGridItemProvider.RowSpan { get { CheckAvailable(); return 1; } }
+        int IGridItemProvider.ColumnSpan { get { CheckAvailable(); return 1; } }
+        IRawElementProviderSimple IGridItemProvider.ContainingGrid { get { CheckAvailable(); return ProviderFromPeer(Owner); } }
     }
 }
 

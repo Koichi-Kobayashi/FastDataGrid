@@ -42,6 +42,8 @@
 
 ## 外部クライアント
 
+グリッドが表示ツリーから外れると、公開済みの行・セル・仮想行などのプロバイダーを切断します。閉じたグリッドの要素を操作すると `ElementNotAvailableException` が返ります。グリッドを再表示した場合は、表示ツリーから要素を取得し直します。別プロセスのクライアントが要素とパターンを保持したまま30回開閉し、閉じたグリッドが全件回収されることを確認しています。[UiaDisconnectProvider](https://learn.microsoft.com/windows/win32/api/uiautomationcoreapi/nf-uiautomationcoreapi-uiadisconnectprovider)
+
 `FastDataGrid.Tests` は実際に表示した WPF ウィンドウと、別プロセスの Windows UI Automation クライアントを使用します。Gallery のウィンドウハンドルが取得できるクライアントでは、同じ方法で要素を検索できます。
 
 ```csharp

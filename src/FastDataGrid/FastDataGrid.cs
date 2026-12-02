@@ -65,9 +65,18 @@ public sealed partial class FastDataGrid : Decorator
         };
         Child = scroll;
         Columns.CollectionChanged += ColumnsChanged;
-        Loaded += (_, _) => Refresh();
+        Loaded += (_, _) =>
+        {
+            if (UIElementAutomationPeer.FromElement(this) is FastDataGridAutomationPeer peer) peer.Attach();
+            Refresh();
+        };
         Unloaded += (_, _) =>
         {
+            if (UIElementAutomationPeer.FromElement(this) is FastDataGridAutomationPeer peer)
+            {
+                Revision++;
+                peer.Detach();
+            }
             EndColumnResize();
             CancelColumnHeaderPress();
             ObserveRows(new(0, 0));
