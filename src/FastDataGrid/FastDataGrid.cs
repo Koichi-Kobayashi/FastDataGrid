@@ -63,6 +63,11 @@ public sealed partial class FastDataGrid : Decorator
             CanContentScroll = true, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = surface, Focusable = false
         };
+        scroll.ScrollChanged += (_, change) =>
+        {
+            if (UIElementAutomationPeer.FromElement(this) is FastDataGridAutomationPeer peer)
+                peer.NotifyScrollChanged(change);
+        };
         Child = scroll;
         Columns.CollectionChanged += ColumnsChanged;
         Loaded += (_, _) =>

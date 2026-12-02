@@ -117,7 +117,7 @@ internal static partial class Program
         using var reader = new StreamReader(pipe, leaveOpen: true);
         using var writer = new StreamWriter(pipe, leaveOpen: true) { AutoFlush = true };
         var held = new List<(AutomationElement Cell, AutomationElement Row, AutomationElement Placeholder,
-            GridItemPattern Item, GridPattern Grid)>();
+            GridItemPattern Item, GridPattern Grid, ScrollPattern Scroll, ScrollItemPattern ScrollItem)>();
         while (reader.ReadLine() is { } command && command != "exit")
         {
             if (command == "closed")
@@ -128,6 +128,8 @@ internal static partial class Program
                 CheckUnavailable(() => _ = last.Placeholder.Current.Name);
                 CheckUnavailable(() => _ = last.Item.Current.Row);
                 CheckUnavailable(() => _ = last.Grid.Current.RowCount);
+                CheckUnavailable(() => _ = last.Scroll.Current.VerticalScrollPercent);
+                CheckUnavailable(last.ScrollItem.ScrollIntoView);
                 writer.WriteLine("stale");
                 continue;
             }
@@ -147,7 +149,9 @@ internal static partial class Program
             Equal("row/79", selection.Current.GetSelection().Single().Current.AutomationId);
             var placeholder = container.FindItemByProperty(null, AutomationElement.AutomationIdProperty, "row/0");
             Equal(true, placeholder.TryGetCurrentPattern(VirtualizedItemPattern.Pattern, out _));
-            held.Add((firstCell, row, placeholder, item, gridPattern));
+            var scroll = (ScrollPattern)grid.GetCurrentPattern(ScrollPattern.Pattern);
+            var scrollItem = (ScrollItemPattern)row.GetCurrentPattern(ScrollItemPattern.Pattern);
+            held.Add((firstCell, row, placeholder, item, gridPattern, scroll, scrollItem));
             writer.WriteLine("held");
         }
         GC.KeepAlive(held);

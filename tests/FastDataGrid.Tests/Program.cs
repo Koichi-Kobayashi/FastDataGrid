@@ -52,6 +52,7 @@ internal static partial class Program
                 // Check collection before the suite exercises cross-process UI Automation.
                 await Lifecycle();
                 await WindowTests();
+                await AutomationScrollLimits();
                 await AutomationSelectionTests();
                 await AutomationVirtualizationTests();
                 await AutomationClientLifetime();
@@ -264,6 +265,20 @@ internal static partial class Program
             var visuals = Comparison.VisualCount(grid);
             await External(window, "initial");
             await Paint(() => grid.ScrollToOffsets(0, 0));
+
+            grid.SelectedIndex = 0;
+            var readsBeforeScrollPattern = items.Reads;
+            await External(window, "scroll-pattern");
+            await Paint(() => { });
+            Equal(grid.Surface.ExtentWidth - grid.Surface.ViewportWidth, grid.HorizontalOffset);
+            Equal(0d, grid.VerticalOffset);
+            Equal(0, grid.SelectedIndex);
+            Equal("0", ((Row)grid.SelectedItem!).Id);
+            Equal(visuals, Comparison.VisualCount(grid));
+            var drawn = grid.Surface.VisibleRows;
+            Equal(drawn.End - drawn.Start, grid.Surface.RetainedRowDrawings.Count);
+            Equal(true, items.Reads - readsBeforeScrollPattern < 3500);
+            grid.ClearSelection();
 
             var readBefore = items.Reads;
             await Paint(() => grid.ScrollIntoView(999_999, 399));
@@ -783,6 +798,12 @@ internal static partial class Program
     {
         var w = AutomationElement.FromHandle(new nint(handle));
         var grid = Find(w, "ProbeGrid") ?? throw new Exception("AutomationId ProbeGrid was not found.");
+        if (stage == "scroll-pattern")
+        {
+            RunScrollClient(grid);
+            Console.WriteLine($"PASS: {stage}, {checks} external UIA assertions");
+            return;
+        }
         if (stage.StartsWith("virtualized", StringComparison.Ordinal))
         {
             RunVirtualizationClient(grid, stage);

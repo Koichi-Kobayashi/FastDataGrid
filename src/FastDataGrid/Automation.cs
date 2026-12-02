@@ -7,7 +7,7 @@ using System.Windows.Controls;
 namespace FastDataGrid;
 
 internal sealed partial class FastDataGridAutomationPeer(FastDataGrid grid)
-    : FrameworkElementAutomationPeer(grid), IGridProvider, ISelectionProvider, IItemContainerProvider
+    : FrameworkElementAutomationPeer(grid), IGridProvider, ISelectionProvider, IItemContainerProvider, IScrollProvider
 {
     private Dictionary<(int Row, int Column), GridPartPeer> parts = [];
     private long revision = -1;
@@ -18,7 +18,8 @@ internal sealed partial class FastDataGridAutomationPeer(FastDataGrid grid)
     protected override string GetClassNameCore() => nameof(FastDataGrid);
     protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.DataGrid;
     public override object? GetPattern(PatternInterface patternInterface) =>
-        !detached && patternInterface is (PatternInterface.Grid or PatternInterface.Selection or PatternInterface.ItemContainer)
+        !detached && patternInterface is (PatternInterface.Grid or PatternInterface.Selection or
+            PatternInterface.ItemContainer or PatternInterface.Scroll)
             ? this : base.GetPattern(patternInterface);
     int IGridProvider.RowCount { get { CheckAttached(); return grid.RowCount; } }
     int IGridProvider.ColumnCount { get { CheckAttached(); return grid.Columns.Count; } }
@@ -239,7 +240,7 @@ internal sealed partial class FastDataGridAutomationPeer(FastDataGrid grid)
     }
 
     private sealed class GridRowPeer(FastDataGridAutomationPeer owner, int row, long revision, bool virtualized = false)
-        : GridPartPeer(owner, row, -1, revision), ISelectionItemProvider, IVirtualizedItemProvider
+        : GridPartPeer(owner, row, -1, revision), ISelectionItemProvider, IVirtualizedItemProvider, IScrollItemProvider
     {
         private bool expired;
         internal bool IsVirtual { get; private set; } = virtualized;
@@ -250,7 +251,7 @@ internal sealed partial class FastDataGridAutomationPeer(FastDataGrid grid)
             CheckAvailable();
             return patternInterface switch
             {
-                PatternInterface.SelectionItem when !IsVirtual => this,
+                PatternInterface.SelectionItem or PatternInterface.ScrollItem when !IsVirtual => this,
                 PatternInterface.VirtualizedItem when IsVirtual => this,
                 _ => base.GetPattern(patternInterface)
             };
@@ -275,6 +276,15 @@ internal sealed partial class FastDataGridAutomationPeer(FastDataGrid grid)
         {
             CheckAvailable();
             if (IsVirtual) Owner.RealizeRow(this);
+        }
+
+        void IScrollItemProvider.ScrollIntoView()
+        {
+            CheckAvailable();
+            if (!Grid.IsEnabled) throw new ElementNotEnabledException();
+            if (IsVirtual || Grid.Surface.ViewportHeight <= 0)
+                throw new InvalidOperationException("The row cannot be scrolled into view.");
+            Grid.ScrollIntoView(RowIndex);
         }
 
         bool ISelectionItemProvider.IsSelected

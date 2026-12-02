@@ -10,6 +10,7 @@ namespace FastDataGrid;
 internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
 {
     internal const double HeaderHeight = 32;
+    internal const double HorizontalLineSize = 32;
     private readonly FastDataGrid grid;
     private readonly DrawingVisual header = new();
     private readonly DrawingGroup columnDropIndicator = new();
@@ -101,7 +102,7 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
     public void SetHorizontalOffset(double offset) => SetOffsets(offset, VerticalOffset);
     public void SetVerticalOffset(double offset) => SetOffsets(HorizontalOffset, offset);
 
-    private void SetOffsets(double horizontal, double vertical)
+    internal void SetOffsets(double horizontal, double vertical)
     {
         horizontal = Math.Clamp(horizontal, 0, Math.Max(0, ExtentWidth - ViewportWidth));
         vertical = Math.Clamp(vertical, 0, Math.Max(0, ExtentHeight - ViewportHeight));
@@ -116,8 +117,8 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
 
     public void LineUp() => SetVerticalOffset(VerticalOffset - grid.RowHeight);
     public void LineDown() => SetVerticalOffset(VerticalOffset + grid.RowHeight);
-    public void LineLeft() => SetHorizontalOffset(HorizontalOffset - 32);
-    public void LineRight() => SetHorizontalOffset(HorizontalOffset + 32);
+    public void LineLeft() => SetHorizontalOffset(HorizontalOffset - HorizontalLineSize);
+    public void LineRight() => SetHorizontalOffset(HorizontalOffset + HorizontalLineSize);
     public void MouseWheelUp() => Wheel(-1);
     public void MouseWheelDown() => Wheel(1);
     private void Wheel(int direction)

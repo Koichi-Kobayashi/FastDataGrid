@@ -4,8 +4,8 @@
 
 | 要素 | 主な属性とパターン |
 | --- | --- |
-| グリッド | WPF の AutomationProperties による Name、AutomationId、HelpText、LabeledBy。グリッド自身のフォーカス・有効・表示状態。Grid、Selection、ItemContainer |
-| 行 | Name、AutomationId、DataItem、可視部分の物理スクリーン座標、IsOffscreen、IsEnabled。SelectionItem |
+| グリッド | WPF の AutomationProperties による Name、AutomationId、HelpText、LabeledBy。グリッド自身のフォーカス・有効・表示状態。Grid、Selection、ItemContainer、Scroll |
+| 行 | Name、AutomationId、DataItem、可視部分の物理スクリーン座標、IsOffscreen、IsEnabled。SelectionItem、ScrollItem |
 | 仮想行 | ItemContainer から取得。行の実体化に使う VirtualizedItem |
 | セル | 省略前の表示文字列を Name に使用。AutomationId、Text、物理座標、IsOffscreen、IsEnabled。GridItem（行・列、1×1、ContainingGrid） |
 | ヘッダー | ヘッダーの文字列を Name に使用。AutomationId、HeaderItem、物理座標、IsOffscreen、IsEnabled |
@@ -20,12 +20,21 @@
 
 `ItemContainerPattern.FindItemByProperty()` は表示順に `AutomationId`、`Name`、`SelectionItemPattern.IsSelectedProperty` で行を検索します。プロパティに `null` を指定すると次の行を取得します。検索中のスクロール位置は維持されます。画面外の結果は仮想行として返り、`VirtualizedItemPattern.Realize()` を呼ぶとその行がスクロール表示され、同じ要素で選択やセルの参照ができます。別の行を取得する前に必要な仮想行を実体化してください。
 
-既定の行 ID は元データの位置から直接検索できます。カスタムキーを使う場合は、`RowAutomationIdLookup` にエスケープ前のキーから現在の元データの位置（未検出は `-1`）を返すデリゲートを設定できます。デリゲートを省略すると表示順にキーを照合します。Table、Scroll、ScrollItem、Value、Invoke のパターンと個別の構造・値変更イベントは今後の対象です。
+既定の行 ID は元データの位置から直接検索できます。カスタムキーを使う場合は、`RowAutomationIdLookup` にエスケープ前のキーから現在の元データの位置（未検出は `-1`）を返すデリゲートを設定できます。デリゲートを省略すると表示順にキーを照合します。Table、Value、Invoke のパターンと個別の構造・値変更イベントは今後の対象です。
 
 - [WPF 標準 DataGridAutomationPeer](https://github.com/dotnet/wpf/blob/v10.0.0/src/Microsoft.DotNet.Wpf/src/PresentationFramework/System/Windows/Automation/Peers/DataGridAutomationPeer.cs)
 - [UIA ItemContainer パターン](https://learn.microsoft.com/windows/win32/winauto/uiauto-implementingitemcontainer)
 - [UIA 仮想項目パターン](https://learn.microsoft.com/windows/win32/winauto/uiauto-implementingvirtualizeditem)
 - [UIA 仮想化ガイド](https://learn.microsoft.com/windows/win32/winauto/uiauto-workingwithvirtualizeditems)
+
+## スクロール
+
+`ScrollPattern` から縦横の位置と表示割合を取得できます。`SetScrollPercent()` の位置指定は0〜100で、維持する軸には `ScrollPattern.NoScroll` を渡します。`Scroll()` の小さい移動は縦が1行、横が32 DIPで、大きい移動は各軸の表示範囲1ページ分です。スクロールできない軸の位置は `NoScroll`、表示割合は100です。横位置は読み方向に従い、右から左へ表示する場合の100は左端です。
+
+取得済みの行は `ScrollItemPattern.ScrollIntoView()` で再表示できます。横位置と行選択は維持されます。検索で得た仮想行は `VirtualizedItemPattern.Realize()` で表示でき、実体化後は `ScrollItemPattern` も取得できます。
+
+- [UIA Scroll パターン](https://learn.microsoft.com/windows/win32/winauto/uiauto-implementingscroll)
+- [UIA ScrollItem パターン](https://learn.microsoft.com/windows/win32/winauto/uiauto-implementingscrollitem)
 
 ## 行選択
 
