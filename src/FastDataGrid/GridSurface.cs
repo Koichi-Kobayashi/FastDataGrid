@@ -12,6 +12,8 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
     internal const double HeaderHeight = 32;
     private readonly FastDataGrid grid;
     private readonly DrawingVisual header = new();
+    private readonly DrawingGroup columnDropIndicator = new();
+    private double? columnDropIndicatorX;
     private readonly DrawingVisual body = new();
     private bool layered;
     private RenderStyle? previousStyle;
@@ -320,6 +322,16 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
         context.DrawRectangle(style.Palette.Header, null, new Rect(0, 0, ViewportWidth, HeaderHeight));
         DrawHeaderColumns(context, style, VisibleColumns, HorizontalOffset);
         context.DrawRectangle(style.Palette.Separator, null, new Rect(0, HeaderHeight - 1, ViewportWidth, 1));
+        context.DrawDrawing(columnDropIndicator);
+    }
+
+    internal void ShowColumnDropIndicator(double? x)
+    {
+        if (x == columnDropIndicatorX) return;
+        columnDropIndicatorX = x;
+        using var context = columnDropIndicator.Open();
+        if (x is double position)
+            context.DrawRectangle(SystemColors.HighlightBrush, null, new Rect(position - 1, 0, 2, HeaderHeight));
     }
 
     private void DrawHeaderColumns(DrawingContext context, RenderStyle style, IndexRange columns, double origin)

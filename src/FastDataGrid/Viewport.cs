@@ -34,6 +34,14 @@ internal sealed class ColumnLayout
         return index >= 0 ? index : ~index - 1;
     }
 
+    internal int InsertionSlot(double position)
+    {
+        if (position <= 0) return 0;
+        if (position >= Extent) return edges.Count - 1;
+        var column = Hit(position);
+        return position - edges[column] < (edges[column + 1] - edges[column]) / 2 ? column : column + 1;
+    }
+
     internal IndexRange Visible(double offset, double width)
     {
         var start = Hit(offset);

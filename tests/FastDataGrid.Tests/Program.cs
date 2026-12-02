@@ -81,6 +81,15 @@ internal static class Program
         Equal(1, cols.Hit(100));
         Equal(-1, cols.Hit(250));
         Equal(new IndexRange(), cols.Visible(0, 0));
+        Equal(0, cols.InsertionSlot(-1));
+        Equal(0, cols.InsertionSlot(49));
+        Equal(1, cols.InsertionSlot(50));
+        Equal(1, cols.InsertionSlot(174));
+        Equal(2, cols.InsertionSlot(175));
+        Equal(2, cols.InsertionSlot(251));
+        Equal(0, FastDataGrid.MoveIndex(0, 1));
+        Equal(1, FastDataGrid.MoveIndex(0, 2));
+        Equal(0, FastDataGrid.MoveIndex(1, 0));
         var first = new FastDataGridTextColumn { Width = 25 };
         var second = new FastDataGridTextColumn { Width = 75 };
         declared.Columns.Clear();
@@ -254,6 +263,25 @@ internal static class Program
             Equal(visuals, Comparison.VisualCount(grid));
             Equal(true, items.Reads - beforeWidthChange < 250);
             await Paint(() => grid.Columns[0].Width = 140);
+
+            var sortedColumn = grid.Columns[0];
+            sortedColumn.SortKeySelector = item => int.Parse(((Row)item!).Id);
+            Equal(true, await grid.SortAsync(sortedColumn, ListSortDirection.Descending));
+            await Paint(() => grid.ScrollToOffsets(0, 0));
+            grid.SelectedIndex = 0;
+            Equal("999999", ((Row)grid.SelectedItem!).Id);
+            var readsBeforeMove = items.Reads;
+            await Paint(() => grid.Columns.Move(0, 2));
+            Equal(sortedColumn, grid.SortColumn);
+            Equal((ListSortDirection?)ListSortDirection.Descending, grid.SortDirection);
+            Equal("999999", ((Row)grid.SelectedItem!).Id);
+            Equal("row-999999", grid.CellText(0, 2));
+            Equal(grid.Surface.Bounds(-1, 2).Left, grid.Surface.Bounds(0, 2).Left);
+            Equal(grid.Surface.Bounds(-1, 2).Right, grid.Surface.Bounds(0, 2).Right);
+            Equal(visuals, Comparison.VisualCount(grid));
+            Equal(true, items.Reads - readsBeforeMove < 250);
+            await External(window, "column-reordered");
+            await Paint(() => grid.Columns.Move(2, 0));
 
             var row = new Row("stable", "original");
             var replacement = new ObservableCollection<Row> { row };
@@ -716,6 +744,21 @@ internal static class Program
         if (stage.StartsWith("selection", StringComparison.Ordinal))
         {
             RunSelectionClient(grid, stage);
+            Console.WriteLine($"PASS: {stage}, {checks} external UIA assertions");
+            return;
+        }
+        if (stage == "column-reordered")
+        {
+            var gridPattern = (GridPattern)grid.GetCurrentPattern(GridPattern.Pattern);
+            var movedCell = gridPattern.GetItem(0, 2);
+            Equal("row-key/999999/column-key/c0", movedCell.Current.AutomationId);
+            Equal("row-999999", movedCell.Current.Name);
+            Equal(2, ((GridItemPattern)movedCell.GetCurrentPattern(GridItemPattern.Pattern)).Current.Column);
+            var header = Find(grid, "column-key/c0")!;
+            Equal("Header 0", header.Current.Name);
+            Equal(header.Current.BoundingRectangle.Left, movedCell.Current.BoundingRectangle.Left);
+            var selection = (SelectionPattern)grid.GetCurrentPattern(SelectionPattern.Pattern);
+            Equal("row-key/999999", selection.Current.GetSelection().Single().Current.AutomationId);
             Console.WriteLine($"PASS: {stage}, {checks} external UIA assertions");
             return;
         }

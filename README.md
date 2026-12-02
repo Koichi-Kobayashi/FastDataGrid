@@ -30,6 +30,8 @@ WPF の .NET 10 プロジェクトから `src/FastDataGrid/FastDataGrid.csproj` 
 
 画像列の値は WPF の `ImageSource` です。表示範囲のルート項目について `INotifyPropertyChanged` を監視します。列幅は DIP 単位で、ヘッダー右端のドラッグまたは `Columns[i].Width` で変更できます。ドラッグを無効にするには `CanUserResizeColumns="False"` を設定します。セルの座標からの特定には `HitTestCell`、インデックスを指定した表示には `ScrollIntoView` を使用できます。左右キーは横スクロール、上下と PageUp / PageDown、Home / End は行移動と選択に使います。
 
+ヘッダーの中央をドラッグすると挿入位置が線で表示され、ドロップで `Columns` の順序が変わります。表示範囲の左右端では、ドラッグ中に横へスクロールします。ユーザーによる列の並べ替えを無効にするには `CanUserReorderColumns="False"` を設定します。
+
 ダークテーマには `GridPalette.SetPalette(grid, GridPalette.Dark)` と、継承可能な `Control.ForegroundProperty` に明るいブラシを設定します。Gallery は Per-Monitor V2 を宣言し、描画面は DPI 変更時にテキストキャッシュを更新します。文字の形成とフォールバックは WPF に委ねます。
 
 ## 実行

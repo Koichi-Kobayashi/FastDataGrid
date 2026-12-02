@@ -56,7 +56,8 @@ public sealed partial class FastDataGrid
     protected override void OnQueryCursor(QueryCursorEventArgs e)
     {
         base.OnQueryCursor(e);
-        if (e.Handled || (columnResize is null && HitColumnResizeGrip(e.GetPosition(surface)) < 0)) return;
+        if (e.Handled || headerPress is not null ||
+            (columnResize is null && HitColumnResizeGrip(e.GetPosition(surface)) < 0)) return;
         e.Cursor = Cursors.SizeWE;
         e.Handled = true;
     }
@@ -64,27 +65,46 @@ public sealed partial class FastDataGrid
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        if (columnResize is not { } resize) return;
-        if (e.LeftButton == MouseButtonState.Pressed)
-            ResizeColumn(resize, e.GetPosition(surface).X);
-        else
-            EndColumnResize();
-        e.Handled = true;
+        if (columnResize is { } resize)
+        {
+            if (e.LeftButton == MouseButtonState.Pressed)
+                ResizeColumn(resize, e.GetPosition(surface).X);
+            else
+                EndColumnResize();
+            e.Handled = true;
+        }
+        else if (headerPress is { } press)
+        {
+            if (e.LeftButton == MouseButtonState.Pressed)
+                UpdateColumnHeaderPress(press, e.GetPosition(surface));
+            else
+                CancelColumnHeaderPress();
+            e.Handled = true;
+        }
     }
 
-    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
+    protected override async void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonUp(e);
-        if (columnResize is not { } resize) return;
-        try { ResizeColumn(resize, e.GetPosition(surface).X); }
-        finally { EndColumnResize(); }
-        e.Handled = true;
+        if (columnResize is { } resize)
+        {
+            e.Handled = true;
+            try { ResizeColumn(resize, e.GetPosition(surface).X); }
+            finally { EndColumnResize(); }
+        }
+        else if (headerPress is { } press)
+        {
+            e.Handled = true;
+            await CompleteColumnHeaderPress(press, e.GetPosition(surface));
+        }
     }
 
     protected override void OnLostMouseCapture(MouseEventArgs e)
     {
         base.OnLostMouseCapture(e);
-        if (!IsMouseCaptured) columnResize = null;
+        if (IsMouseCaptured) return;
+        columnResize = null;
+        CancelColumnHeaderPress();
     }
 
     private static void ResizeColumn(ColumnResize resize, double x) =>

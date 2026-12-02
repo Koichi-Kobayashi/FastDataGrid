@@ -112,5 +112,6 @@ internal sealed partial class GridSurface
         context.DrawRectangle(style.Palette.Header, null, new Rect(0, 0, ViewportWidth, HeaderHeight));
         context.DrawDrawing(retainedHeaders);
         context.DrawRectangle(style.Palette.Separator, null, new Rect(0, HeaderHeight - 1, ViewportWidth, 1));
+        context.DrawDrawing(columnDropIndicator);
     }
 }

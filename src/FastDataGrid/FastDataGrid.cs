@@ -69,6 +69,7 @@ public sealed partial class FastDataGrid : Decorator
         Unloaded += (_, _) =>
         {
             EndColumnResize();
+            CancelColumnHeaderPress();
             ObserveRows(new(0, 0));
             CancelPendingSort();
         };
@@ -182,6 +183,7 @@ public sealed partial class FastDataGrid : Decorator
         InvalidateIdentity();
         Refresh();
         EndColumnResize();
+        CancelColumnHeaderPress();
     }
 
     private void ObserveColumn(FastDataGridColumn column)
@@ -276,20 +278,14 @@ public sealed partial class FastDataGrid : Decorator
         e.Handled = true;
     }
 
-    protected override async void OnMouseLeftButtonDown(MouseButtonEventArgs e)
+    protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonDown(e);
         if (e.Handled) return;
         var position = e.GetPosition(surface);
-        if (TryBeginColumnResize(position))
+        if (TryBeginColumnResize(position) || TryBeginColumnHeaderPress(position))
         {
             e.Handled = true;
-            return;
-        }
-        if (surface.Hit(position) is { Row: -1 } header && CanUserSortColumns && Columns[header.Column].SupportsSorting)
-        {
-            e.Handled = true;
-            await SortHeaderAsync(header.Column);
             return;
         }
         var row = surface.HitBodyRow(position);
