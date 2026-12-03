@@ -78,6 +78,14 @@ public sealed partial class FastDataGrid
     // A live, read-only projection. Counting or selecting does not enumerate the source.
     public IReadOnlyList<object?> SelectedItems { get; }
 
+    /// <summary>表示順で指定した行が選択されているか、選択項目を列挙せずに調べます。</summary>
+    public bool IsRowSelected(int rowIndex)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(rowIndex);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(rowIndex, RowCount);
+        return IsViewRowSelected(rowIndex);
+    }
+
     public event FastDataGridSelectionChangedEventHandler SelectionChanged
     {
         add => AddHandler(SelectionChangedEvent, value);

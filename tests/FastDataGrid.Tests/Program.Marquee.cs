@@ -151,6 +151,9 @@ internal static partial class Program
 
             await Paint(() => grid.ApplyMarqueeSelection(new(1, total - 1), append: false, towardsStart: false));
             Equal(total - 2, grid.SelectedItems.Count);
+            Equal(false, grid.IsRowSelected(0));
+            Equal(true, grid.IsRowSelected(total - 2));
+            Equal(false, grid.IsRowSelected(total - 1));
             Equal(total - 2, grid.SelectedIndex);
             Equal(true, items.Reads - reads < 100);
             grid.ApplyMarqueeSelection(new(0, 3), append: true, towardsStart: true);
@@ -162,6 +165,8 @@ internal static partial class Program
             grid.SelectedIndex = 4;
             grid.ApplyMarqueeSelection(new(1, 3), append: true, towardsStart: false);
             Equal(true, grid.SelectedItems.SequenceEqual(new[] { "b", "c", "e" }));
+            Equal(false, grid.IsRowSelected(0));
+            Equal(true, grid.IsRowSelected(1));
             Equal(2, grid.SelectedIndex);
             grid.ApplyMarqueeSelection(new(1, 2), append: false, towardsStart: true);
             Equal("b", grid.SelectedItem);
