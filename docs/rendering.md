@@ -6,6 +6,12 @@
 
 `Background`、`HeaderBackground`、`SeparatorBrush` で `GridPalette` の色を個別に上書きできます。`SelectionBackground`、`FocusBorderBrush`、`MarqueeBackground` は選択の塗り、フォーカスと矩形の枠、矩形の塗りを指定します。各プロパティには `DynamicResource` が使えます。選択用の色を変えると、描画中の矩形を含めて選択レイヤーを更新します。
 
+`RowHoverBackground` を設定すると、マウスポインターの下にある未選択の行全体を塗ります。ポインターの移動では背景だけを更新し、行のテキストや画像の描画を再利用します。
+
+一覧本文の罫線は `GridLinesVisibility` で横線・縦線を選び、`HorizontalGridLinesBrush` と `VerticalGridLinesBrush` で色を指定します。既定では本文の罫線を表示せず、ヘッダー内の区切りは `ShowHeaderColumnSeparators` で制御できます。テキスト列は `LeadingImageSelector` と `LeadingImageSize` で名前などの文字の前に画像を表示できます。編集欄を置くときは `GetVisibleCellTextBounds` で画像部分を除いた範囲を取得できます。
+
+アプリ側で一覧をソートする場合は、`Sorting` で要求を受け取り、処理したら `Handled` を設定します。`SetSortIndicator` は外部の並び順を矢印で表示し、データソースの行順には影響しません。
+
 アイコンを `DrawImage`、文字を `FormattedText` と `DrawText` で描画します。文字キャッシュは最大4,096件を保持し、満杯になると最も古く追加された1件を置き換えます。2,048文字を超える文字列は保持せず、書体・DPI・ブラシ・テーマ・言語・文字方向・整形モードが変わると初期化します。色などが固定されている場合に文字描画の DrawingGroup を Freeze します。
 
 文字の行高には `DrawText` が描画時に計算した値を使います。描画前の高さ測定を省き、中央揃えは描画グループの位置で適用します。 [WPF 10 の FormattedText 実装](https://github.com/dotnet/wpf/blob/v10.0.0/src/Microsoft.DotNet.Wpf/src/PresentationCore/System/Windows/Media/FormattedText.cs#L1524-L1551)

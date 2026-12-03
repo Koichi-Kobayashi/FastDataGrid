@@ -148,12 +148,20 @@ public sealed partial class FastDataGrid : Decorator
 
     /// <summary>セルの可視部分をグリッド座標の DIP で返します。画面外のセルは空の矩形を返します。</summary>
     public Rect GetVisibleCellBounds(int rowIndex, int columnIndex)
+        => GetVisibleCellBoundsCore(rowIndex, columnIndex, textOnly: false);
+
+    /// <summary>先頭画像の領域を除いたセルの可視部分をグリッド座標の DIP で返します。</summary>
+    public Rect GetVisibleCellTextBounds(int rowIndex, int columnIndex)
+        => GetVisibleCellBoundsCore(rowIndex, columnIndex, textOnly: true);
+
+    private Rect GetVisibleCellBoundsCore(int rowIndex, int columnIndex, bool textOnly)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(rowIndex);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(rowIndex, RowCount);
         ArgumentOutOfRangeException.ThrowIfNegative(columnIndex);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(columnIndex, Columns.Count);
-        var bounds = surface.ViewportBounds(rowIndex, columnIndex);
+        var inset = textOnly && Columns[columnIndex] is FastDataGridTextColumn text ? text.LeadingImageSlot : 0;
+        var bounds = surface.ViewportBounds(rowIndex, columnIndex, inset);
         return bounds.IsEmpty ? bounds :
             new Rect(surface.TranslatePoint(bounds.TopLeft, this), surface.TranslatePoint(bounds.BottomRight, this));
     }

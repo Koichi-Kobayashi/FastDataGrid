@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Globalization;
 using System.Windows.Data;
+using System.Windows.Media;
 
 namespace FastDataGrid;
 
@@ -118,7 +119,37 @@ public abstract class FastDataGridColumn : INotifyPropertyChanged
     internal string Text(object? item, CultureInfo culture) =>
         Convert.ToString(Read(item, culture, typeof(string)), culture) ?? "";
 }
-public sealed class FastDataGridTextColumn : FastDataGridColumn;
+public sealed class FastDataGridTextColumn : FastDataGridColumn
+{
+    private Func<object?, ImageSource?>? leadingImageSelector;
+    private double leadingImageSize = 18;
+
+    public Func<object?, ImageSource?>? LeadingImageSelector
+    {
+        get => leadingImageSelector;
+        set
+        {
+            if (leadingImageSelector == value) return;
+            leadingImageSelector = value;
+            Changed(nameof(LeadingImageSelector));
+        }
+    }
+
+    public double LeadingImageSize
+    {
+        get => leadingImageSize;
+        set
+        {
+            if (!IsValidWidth(value)) throw new ArgumentOutOfRangeException(nameof(value));
+            if (leadingImageSize == value) return;
+            leadingImageSize = value;
+            Changed(nameof(LeadingImageSize));
+        }
+    }
+
+    // アイコンがない項目も同じ位置に文字を描き、行ごとに名前の開始位置がずれないようにする。
+    internal double LeadingImageSlot => leadingImageSelector is null ? 0 : Math.Min(Width, leadingImageSize + 8);
+}
 
 public sealed class FastDataGridImageColumn : FastDataGridColumn
 {

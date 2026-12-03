@@ -151,6 +151,7 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
     protected override void OnPropertyChanged(DependencyPropertyChangedEventArgs e)
     {
         base.OnPropertyChanged(e);
+        if (e.Property == IsEnabledProperty && hoverPosition is not null) UpdateHoverDrawing();
         if (e.Property == Control.ForegroundProperty || e.Property == Control.FontFamilyProperty ||
             e.Property == Control.FontSizeProperty || e.Property == Control.FontWeightProperty ||
             e.Property == Control.FontStyleProperty || e.Property == Control.FontStretchProperty ||
@@ -230,6 +231,11 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
         var columns = VisibleColumns;
         if (IsLoaded) grid.ObserveRows(rows);
         context.PushClip(new RectangleGeometry(region));
+        if (grid.RowHoverBackground is not null)
+        {
+            UpdateHoverDrawing();
+            context.DrawDrawing(hoverDrawing);
+        }
         if (selectionPreview is { RetainBackground: false })
         {
             DrawSelection(context);
@@ -241,6 +247,7 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
         }
         for (var row = rows.Start; row < rows.End; row++)
             DrawRow(context, style, columns, row, HorizontalOffset, HeaderHeight + row * grid.RowHeight - VerticalOffset);
+        DrawGridLines(context, style, grid.GridLinesVisibility);
         context.DrawDrawing(marqueeDrawing);
         context.Pop();
     }
@@ -259,8 +266,15 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
             }
             else
             {
-                DrawText(context, definition.Text(item, style.Culture), x, y,
-                    definition.Width, grid.RowHeight, style, false);
+                var inset = 0d;
+                if (definition is FastDataGridTextColumn text && text.LeadingImageSelector is { } icon)
+                {
+                    inset = text.LeadingImageSlot;
+                    if (inset > 8 && icon(item) is { } image)
+                        DrawImage(context, image, new Rect(x, y, inset, grid.RowHeight), text.LeadingImageSize);
+                }
+                DrawText(context, definition.Text(item, style.Culture), x + inset, y,
+                    definition.Width - inset, grid.RowHeight, style, false);
             }
         }
     }
@@ -275,6 +289,7 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
 
     internal void SelectionAppearanceChanged()
     {
+        if (grid.RowHoverBackground is not null) UpdateHoverDrawing();
         // シーンに追加済みの描画グループを更新することで、セルの値を読み直さずに選択表示を変えられる。
         if (selectionPreview is { RetainBackground: false })
             RequestDraw();
@@ -431,8 +446,8 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
     private void DrawHeader(DrawingContext context, RenderStyle style)
     {
         context.DrawRectangle(style.Header, null, new Rect(0, 0, ViewportWidth, HeaderHeight));
-        DrawHeaderColumns(context, style, VisibleColumns, HorizontalOffset);
         context.DrawRectangle(style.Separator, null, new Rect(0, HeaderHeight - 1, ViewportWidth, 1));
+        DrawHeaderColumns(context, style, VisibleColumns, HorizontalOffset);
         context.DrawDrawing(columnDropIndicator);
     }
 
@@ -447,12 +462,13 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
 
     private void DrawHeaderColumns(DrawingContext context, RenderStyle style, IndexRange columns, double origin)
     {
+        var columnSeparator = grid.ShowHeaderColumnSeparators ? grid.VerticalGridLinesBrush ?? style.Separator : null;
         for (var column = columns.Start; column < columns.End; column++)
         {
             var x = grid.Layout.Start(column) - origin;
             var definition = grid.Columns[column];
             var width = definition.Width;
-            var direction = ReferenceEquals(grid.SortColumn, definition) && width >= 28 ? grid.SortDirection : null;
+            var direction = width >= 28 ? grid.HeaderSortDirection(definition) : null;
             DrawText(context, definition.Header, x, 0, width - (direction.HasValue ? 16 : 0), HeaderHeight, style, true);
             if (direction is { } sort)
             {
@@ -461,7 +477,8 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
                     ? ascendingArrow : descendingArrow);
                 context.Pop();
             }
-            context.DrawRectangle(style.Separator, null, new Rect(x + width - 1, 8, 1, 16));
+            if (columnSeparator is not null)
+                context.DrawRectangle(columnSeparator, null, new Rect(x + width - 1, 0, 1, HeaderHeight));
         }
     }
 
@@ -481,9 +498,9 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
         return shape;
     }
 
-    private static void DrawImage(DrawingContext context, ImageSource image, Rect cell)
+    private static void DrawImage(DrawingContext context, ImageSource image, Rect cell, double maximumSize = 18)
     {
-        var size = Math.Min(18, Math.Min(cell.Width - 8, cell.Height - 4));
+        var size = Math.Min(maximumSize, Math.Min(cell.Width - 8, cell.Height - 4));
         if (size <= 0 || !(image.Width > 0 && image.Height > 0)) return;
         var scale = size / Math.Max(image.Width, image.Height);
         var width = image.Width * scale;
@@ -571,14 +588,14 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
     internal bool IsBodyPoint(Point point) =>
         point.X >= 0 && point.X < ViewportWidth && point.Y >= HeaderHeight && point.Y < HeaderHeight + ViewportHeight;
 
-    internal Rect ViewportBounds(int row, int column)
+    internal Rect ViewportBounds(int row, int column, double leftInset = 0)
     {
         var x = column < 0 ? 0 : grid.Layout.Start(column) - HorizontalOffset;
         var width = column < 0 ? ViewportWidth : grid.Columns[column].Width;
         var y = row < 0 ? 0 : HeaderHeight + row * grid.RowHeight - VerticalOffset;
         var clip = row < 0 ? new Rect(0, 0, ViewportWidth, Math.Min(HeaderHeight, ActualHeight)) :
             new Rect(0, HeaderHeight, ViewportWidth, ViewportHeight);
-        var bounds = Rect.Intersect(new Rect(x, y, width, row < 0 ? HeaderHeight : grid.RowHeight), clip);
+        var bounds = Rect.Intersect(new Rect(x + leftInset, y, width - leftInset, row < 0 ? HeaderHeight : grid.RowHeight), clip);
         return bounds.IsEmpty || bounds.Width <= 0 || bounds.Height <= 0 ? Rect.Empty : bounds;
     }
 

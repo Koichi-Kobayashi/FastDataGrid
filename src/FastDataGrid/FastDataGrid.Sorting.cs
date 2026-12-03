@@ -14,6 +14,13 @@ public sealed class FastDataGridSortFailedEventArgs(FastDataGridColumn column, E
 internal readonly record struct SortTimings(double SnapshotMilliseconds, double OrderMilliseconds,
     double CollationMilliseconds, int CollationKeyBytes);
 
+public sealed class FastDataGridSortingEventArgs(FastDataGridColumn column, ListSortDirection direction) : EventArgs
+{
+    public FastDataGridColumn Column { get; } = column;
+    public ListSortDirection Direction { get; } = direction;
+    public bool Handled { get; set; }
+}
+
 public sealed partial class FastDataGrid
 {
     private RowOrder? rowOrder;
@@ -32,6 +39,29 @@ public sealed partial class FastDataGrid
     public FastDataGridColumn? SortColumn { get; private set; }
     public ListSortDirection? SortDirection { get; private set; }
     public event EventHandler<FastDataGridSortFailedEventArgs>? SortFailed;
+    public event EventHandler<FastDataGridSortingEventArgs>? Sorting;
+    public FastDataGridColumn? SortIndicatorColumn { get; private set; }
+    public ListSortDirection? SortIndicatorDirection { get; private set; }
+
+    /// <summary>データソース側で管理しているソートの矢印を表示します。</summary>
+    public void SetSortIndicator(FastDataGridColumn? column, ListSortDirection? direction)
+    {
+        VerifyAccess();
+        if (column is not null && !Columns.Contains(column))
+            throw new ArgumentException("Choose a column from this grid.", nameof(column));
+        if (column is null ? direction is not null :
+            direction is not (ListSortDirection.Ascending or ListSortDirection.Descending))
+            throw new ArgumentOutOfRangeException(nameof(direction));
+        if (ReferenceEquals(SortIndicatorColumn, column) && SortIndicatorDirection == direction) return;
+        SortIndicatorColumn = column;
+        SortIndicatorDirection = direction;
+        surface.HeaderAppearanceChanged();
+    }
+
+    internal ListSortDirection? HeaderSortDirection(FastDataGridColumn column) =>
+        SortIndicatorColumn is not null
+            ? ReferenceEquals(SortIndicatorColumn, column) ? SortIndicatorDirection : null
+            : ReferenceEquals(SortColumn, column) ? SortDirection : null;
 
     internal int SourceIndex(int view) => view < 0 ? -1 : rowOrder?.SourceAt(view) ?? view;
     internal int ViewIndex(int source) => source < 0 ? -1 : rowOrder?.ViewOf(source) ?? source;
@@ -118,9 +148,18 @@ public sealed partial class FastDataGrid
         var column = Columns[viewColumn];
         if (!CanUserSortColumns || !column.SupportsSorting) return false;
         var previous = ReferenceEquals(pendingColumn, column) ? pendingDirection :
-            ReferenceEquals(SortColumn, column) ? SortDirection : null;
+            HeaderSortDirection(column);
         var direction = previous == ListSortDirection.Ascending ? ListSortDirection.Descending : ListSortDirection.Ascending;
-        try { return await SortAsync(column, direction); }
+        try
+        {
+            if (Sorting is { } handler)
+            {
+                var request = new FastDataGridSortingEventArgs(column, direction);
+                handler(this, request);
+                if (request.Handled) return true;
+            }
+            return await SortAsync(column, direction);
+        }
         catch (Exception error)
         {
             SortFailed?.Invoke(this, new FastDataGridSortFailedEventArgs(column, error));
@@ -165,6 +204,11 @@ public sealed partial class FastDataGrid
     {
         if (pendingColumn is { } pending && !Columns.Contains(pending)) CancelPendingSort();
         if (SortColumn is { } sorted && !Columns.Contains(sorted)) ApplyRowOrder(null, null, null);
+        if (SortIndicatorColumn is { } indicator && !Columns.Contains(indicator))
+        {
+            SortIndicatorColumn = null;
+            SortIndicatorDirection = null;
+        }
     }
 
     private void InvalidateSortKey(FastDataGridColumn column)

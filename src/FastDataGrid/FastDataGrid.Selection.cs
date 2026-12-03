@@ -86,6 +86,45 @@ public sealed partial class FastDataGrid
         return IsViewRowSelected(rowIndex);
     }
 
+    /// <summary>表示順で指定した行をまとめて選択します。</summary>
+    public void SetSelectedRows(IEnumerable<int> rowIndices, int primaryRow = -1)
+    {
+        VerifyAccess();
+        ArgumentNullException.ThrowIfNull(rowIndices);
+        ArgumentOutOfRangeException.ThrowIfLessThan(primaryRow, -1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(primaryRow, RowCount);
+        var sources = new List<int>();
+        var ordered = true;
+        var previousSource = -1;
+        foreach (var row in rowIndices)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(row);
+            ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(row, RowCount);
+            var source = SourceIndex(row);
+            ordered &= previousSource <= source;
+            sources.Add(source);
+            previousSource = source;
+        }
+        if (!ordered) sources.Sort();
+        var ranges = new List<IndexRange>();
+        foreach (var source in sources)
+        {
+            if (ranges.Count == 0 || ranges[^1].End < source)
+                ranges.Add(new(source, source + 1));
+            else if (ranges[^1].End == source)
+                ranges[^1] = new(ranges[^1].Start, source + 1);
+        }
+        if (SelectionMode == DataGridSelectionMode.Single &&
+            (ranges.Count > 1 || ranges.Count == 1 && ranges[0].End - ranges[0].Start > 1))
+            throw new InvalidOperationException("Multiple rows require Extended selection.");
+
+        var previous = selection.Count;
+        var changed = selection.ApplyMappedRanges(ranges, union: false);
+        var primary = SourceIndex(primaryRow);
+        currentIndex = anchorIndex = selection.Contains(primary) ? primary : selection.First;
+        PublishSelection(previous, changed, currentIndex);
+    }
+
     public event FastDataGridSelectionChangedEventHandler SelectionChanged
     {
         add => AddHandler(SelectionChangedEvent, value);

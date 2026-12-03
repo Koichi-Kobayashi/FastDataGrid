@@ -8,6 +8,108 @@ namespace FastDataGrid.Tests;
 
 internal static partial class Program
 {
+    private static async Task DetailColumnRenderingTests()
+    {
+        var icon = new DrawingImage(new GeometryDrawing(Brushes.Lime, null, new RectangleGeometry(new Rect(0, 0, 16, 16))));
+        icon.Freeze();
+        var name = new FastDataGridTextColumn { Width = 120, LeadingImageSelector = _ => icon, LeadingImageSize = 20 };
+        var size = new FastDataGridTextColumn { Width = 110 };
+        var grid = new FastDataGrid { RowHeight = 32, ItemsSource = Enumerable.Repeat("", 30).ToArray() };
+        grid.Columns.Add(name);
+        grid.Columns.Add(size);
+        grid.Background = Brushes.White;
+        grid.HeaderBackground = Brushes.White;
+        grid.HorizontalGridLinesBrush = Brushes.Red;
+        grid.VerticalGridLinesBrush = Brushes.Blue;
+        grid.ShowHeaderColumnSeparators = false;
+        var surface = grid.Surface;
+        var counters = surface.EnableSelectionPreview(retainBackground: true);
+        var window = new Window { Width = 360, Height = 280, Content = grid, ShowInTaskbar = false };
+        try
+        {
+            await Paint(window.Show);
+            Equal(new Rect(28, GridSurface.HeaderHeight, 92, grid.RowHeight), grid.GetVisibleCellTextBounds(0, 0));
+            Equal(0xFF00FF00u, Pixel(Capture(surface), 14, 48));
+            await Paint(() => grid.RowHoverBackground = Brushes.LightGray);
+            var bodyDraws = counters.BodyDraws;
+            await Paint(() => surface.SetHoverPosition(new Point(80, 48)));
+            Equal(0xFFD3D3D3u, Pixel(Capture(surface), 255, 48));
+            await Paint(() => surface.SetHoverPosition(new Point(80, 80)));
+            var hoverPixels = Capture(surface);
+            Equal(0xFFFFFFFFu, Pixel(hoverPixels, 255, 48));
+            Equal(0xFFD3D3D3u, Pixel(hoverPixels, 255, 80));
+            Equal(bodyDraws, counters.BodyDraws);
+            await Paint(() => grid.SelectedIndex = 1);
+            Equal(false, Pixel(Capture(surface), 255, 80) == 0xFFD3D3D3u);
+            await Paint(() => grid.SelectedIndex = -1);
+            Equal(0xFFD3D3D3u, Pixel(Capture(surface), 255, 80));
+            await Paint(() => grid.ScrollToOffsets(0, 16));
+            Equal(0xFFFFFFFFu, Pixel(Capture(surface), 255, 68));
+            Equal(0xFFD3D3D3u, Pixel(Capture(surface), 255, 100));
+            await Paint(() => surface.SetHoverPosition(new Point(80, 12)));
+            Equal(0xFFFFFFFFu, Pixel(Capture(surface), 255, 80));
+            await Paint(() =>
+            {
+                surface.SetHoverPosition(null);
+                grid.ScrollToOffsets(0, 0);
+            });
+            foreach (var visibility in new[] { DataGridGridLinesVisibility.None, DataGridGridLinesVisibility.Horizontal,
+                DataGridGridLinesVisibility.Vertical, DataGridGridLinesVisibility.All })
+            {
+                await Paint(() =>
+                {
+                    grid.GridLinesVisibility = visibility;
+                    grid.ShowHeaderColumnSeparators = visibility is DataGridGridLinesVisibility.Vertical or DataGridGridLinesVisibility.All;
+                });
+                var pixels = Capture(surface);
+                Equal(visibility is DataGridGridLinesVisibility.Horizontal or DataGridGridLinesVisibility.All
+                    ? 0xFFFF0000u : 0xFFFFFFFFu, Pixel(pixels, 52, 63.5));
+                Equal(visibility is DataGridGridLinesVisibility.Horizontal or DataGridGridLinesVisibility.All
+                    ? 0xFFFF0000u : 0xFFFFFFFFu, Pixel(pixels, surface.ViewportWidth - 1.5, 63.5));
+                Equal(visibility is DataGridGridLinesVisibility.Vertical or DataGridGridLinesVisibility.All
+                    ? 0xFF0000FFu : 0xFFFFFFFFu, Pixel(pixels, 119.5, 44));
+                var headerLines = visibility is DataGridGridLinesVisibility.Vertical or DataGridGridLinesVisibility.All;
+                Equal(headerLines ? 0xFF0000FFu : 0xFFFFFFFFu, Pixel(pixels, 119.5, 0.5));
+                Equal(headerLines ? 0xFF0000FFu : 0xFFFFFFFFu, Pixel(pixels, 119.5, 12));
+                Equal(headerLines ? 0xFF0000FFu : Pixel(pixels, 118, GridSurface.HeaderHeight - 0.5),
+                    Pixel(pixels, 119.5, GridSurface.HeaderHeight - 0.5));
+            }
+            await Paint(() => grid.ScrollToOffsets(0, 4.25));
+            Equal(0xFFFF0000u, Pixel(Capture(surface), 52, 59.5));
+
+            var draws = counters.BodyDraws;
+            var requests = new List<ListSortDirection>();
+            grid.Sorting += (_, e) =>
+            {
+                requests.Add(e.Direction);
+                grid.SetSortIndicator(e.Column, e.Direction);
+                e.Handled = true;
+            };
+            Equal(true, await grid.SortHeaderAsync(1));
+            var ascending = Capture(surface);
+            Equal(true, await grid.SortHeaderAsync(1));
+            var descending = Capture(surface);
+            Equal(false, ascending.SequenceEqual(descending));
+            Equal(true, requests.SequenceEqual([ListSortDirection.Ascending, ListSortDirection.Descending]));
+            Equal(draws, counters.BodyDraws);
+            Equal(null, grid.SortColumn);
+            await Paint(() => grid.Columns.Move(1, 0));
+            Equal(ListSortDirection.Descending, grid.HeaderSortDirection(size));
+            Equal(new Rect(138, GridSurface.HeaderHeight, 92, 27.75), grid.GetVisibleCellTextBounds(0, 1));
+            grid.SetSelectedRows([4, 0, 4], primaryRow: 4);
+            Equal(2, grid.SelectedItems.Count);
+            Equal(4, grid.SelectedIndex);
+        }
+        finally { window.Close(); }
+
+        uint Pixel(byte[] pixels, double x, double y)
+        {
+            var dpi = VisualTreeHelper.GetDpi(surface);
+            var stride = (int)Math.Ceiling(surface.ActualWidth * dpi.DpiScaleX) * 4;
+            return BitConverter.ToUInt32(pixels, (int)(y * dpi.DpiScaleY) * stride + (int)(x * dpi.DpiScaleX) * 4);
+        }
+    }
+
     private static async Task AppearanceBrushTests()
     {
         var grid = new FastDataGrid { ItemsSource = new[] { "", "", "", "", "" } };

@@ -9,6 +9,8 @@ public sealed partial class FastDataGrid
     public static readonly DependencyProperty HeaderBackgroundProperty = RegisterBrush(nameof(HeaderBackground), PaletteBrushChanged);
     public static readonly DependencyProperty SeparatorBrushProperty = RegisterBrush(nameof(SeparatorBrush), PaletteBrushChanged);
     public static readonly DependencyProperty SelectionBackgroundProperty = RegisterBrush(nameof(SelectionBackground), SelectionBrushChanged);
+    public static readonly DependencyProperty RowHoverBackgroundProperty = RegisterBrush(nameof(RowHoverBackground),
+        (sender, _) => ((FastDataGrid)sender).surface.HoverBrushChanged());
     public static readonly DependencyProperty MarqueeBackgroundProperty = RegisterBrush(nameof(MarqueeBackground), SelectionBrushChanged);
     public static readonly DependencyProperty FocusBorderBrushProperty = RegisterBrush(nameof(FocusBorderBrush), SelectionBrushChanged);
 
@@ -16,6 +18,7 @@ public sealed partial class FastDataGrid
     public Brush? HeaderBackground { get => (Brush?)GetValue(HeaderBackgroundProperty); set => SetValue(HeaderBackgroundProperty, value); }
     public Brush? SeparatorBrush { get => (Brush?)GetValue(SeparatorBrushProperty); set => SetValue(SeparatorBrushProperty, value); }
     public Brush? SelectionBackground { get => (Brush?)GetValue(SelectionBackgroundProperty); set => SetValue(SelectionBackgroundProperty, value); }
+    public Brush? RowHoverBackground { get => (Brush?)GetValue(RowHoverBackgroundProperty); set => SetValue(RowHoverBackgroundProperty, value); }
     public Brush? MarqueeBackground { get => (Brush?)GetValue(MarqueeBackgroundProperty); set => SetValue(MarqueeBackgroundProperty, value); }
     public Brush? FocusBorderBrush { get => (Brush?)GetValue(FocusBorderBrushProperty); set => SetValue(FocusBorderBrushProperty, value); }
 

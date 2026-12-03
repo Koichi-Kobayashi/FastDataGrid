@@ -97,6 +97,8 @@ internal sealed partial class GridSurface
         // 可視範囲が変わらない間は、セルとヘッダーの描画を平行移動するだけで位置を更新できる。
         cellsOffset.X = headersOffset.X = columnOrigin - HorizontalOffset;
         cellsOffset.Y = HeaderHeight + rows.Start * grid.RowHeight - VerticalOffset;
+        UpdateGridLines(style);
+        if (grid.RowHoverBackground is not null) UpdateHoverDrawing();
         UpdateSelectionDrawing();
         drawnRows = rows;
         drawnColumns = columns;
@@ -105,18 +107,32 @@ internal sealed partial class GridSurface
         retainedSceneDirty = false;
     }
 
+    internal void HeaderAppearanceChanged()
+    {
+        if (!UsesRetainedScroll || !IsScrollDrawingCurrent || previousStyle is not { } style)
+        {
+            RequestDraw();
+            return;
+        }
+        // 外部ソートの矢印は一覧の更新を待たず、保持済みのヘッダーだけを差し替える。
+        using var context = retainedHeaders.Open();
+        DrawHeaderColumns(context, style, drawnColumns, grid.Layout.Start(drawnColumns.Start));
+    }
+
     private void DrawRetainedScene(DrawingContext context, RenderStyle style)
     {
         var region = new Rect(0, HeaderHeight, ViewportWidth, ViewportHeight);
         context.DrawRectangle(style.Background, null, region);
         context.PushClip(new RectangleGeometry(region));
+        if (grid.RowHoverBackground is not null) context.DrawDrawing(hoverDrawing);
         context.DrawDrawing(selectionDrawing);
         context.DrawDrawing(retainedCells);
+        if (gridLinesDrawing is { } lines) context.DrawDrawing(lines);
         context.DrawDrawing(marqueeDrawing);
         context.Pop();
         context.DrawRectangle(style.Header, null, new Rect(0, 0, ViewportWidth, HeaderHeight));
-        context.DrawDrawing(retainedHeaders);
         context.DrawRectangle(style.Separator, null, new Rect(0, HeaderHeight - 1, ViewportWidth, 1));
+        context.DrawDrawing(retainedHeaders);
         context.DrawDrawing(columnDropIndicator);
     }
 }
