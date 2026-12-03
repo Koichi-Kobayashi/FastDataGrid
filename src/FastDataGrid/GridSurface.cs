@@ -27,9 +27,11 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
     private (double Offset, double Width)? selectionSpanViewport;
     private readonly DrawingGroup marqueeDrawing = new();
     private IndexRange? marqueeRows;
+    private Rect? marqueeBounds;
     private bool marqueeAppend;
-    private static readonly SolidColorBrush SelectionBrush = CreateSelectionBrush();
-    private static readonly Pen FocusPen = CreateFocusPen();
+    private static readonly SolidColorBrush DefaultSelectionBrush = CreateSelectionBrush();
+    private static readonly Pen DefaultFocusPen = CreateFocusPen(SystemColors.HighlightBrush);
+    private Pen focusPen = DefaultFocusPen;
 
     internal GridSurface(FastDataGrid grid)
     {
@@ -201,11 +203,14 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
 
     private RenderStyle GetStyle()
     {
+        var palette = GridPalette.GetPalette(this) ?? GridPalette.Light;
         var style = new RenderStyle(new Typeface(
             (FontFamily)GetValue(Control.FontFamilyProperty), (FontStyle)GetValue(Control.FontStyleProperty),
             (FontWeight)GetValue(Control.FontWeightProperty), (FontStretch)GetValue(Control.FontStretchProperty)),
             grid.Culture, FlowDirection, (double)GetValue(Control.FontSizeProperty),
-            (Brush?)GetValue(Control.ForegroundProperty) ?? Brushes.Transparent, GetValue(PaletteProperty) as GridPalette ?? GridPalette.Light,
+            (Brush?)GetValue(Control.ForegroundProperty) ?? Brushes.Transparent,
+            grid.Background ?? palette.Background, grid.HeaderBackground ?? palette.Header,
+            grid.SeparatorBrush ?? palette.Separator,
             VisualTreeHelper.GetDpi(this).PixelsPerDip, TextOptions.GetTextFormattingMode(this));
         if (style != previousStyle)
         {
@@ -220,7 +225,7 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
     {
         if (selectionPreview is { } preview) preview.BodyDraws++;
         var region = new Rect(0, HeaderHeight, ViewportWidth, ViewportHeight);
-        context.DrawRectangle(style.Palette.Background, null, region);
+        context.DrawRectangle(style.Background, null, region);
         var rows = VisibleRows;
         var columns = VisibleColumns;
         if (IsLoaded) grid.ObserveRows(rows);
@@ -277,6 +282,15 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
             UpdateSelectionDrawing();
     }
 
+    internal void SelectionBrushesChanged(bool outlineChanged)
+    {
+        if (outlineChanged)
+            focusPen = grid.FocusBorderBrush is { } brush ? CreateFocusPen(brush) : DefaultFocusPen;
+        // ドラッグ中のテーマ変更も、本文の描画を捨てずに現在の矩形へ反映する。
+        if (marqueeBounds is { } bounds) DrawMarquee(bounds);
+        SelectionAppearanceChanged();
+    }
+
     internal void InvalidateSelectionColumns() => selectionSpanViewport = null;
 
     private List<(double Left, double Width)> VisibleSelectionSpans()
@@ -316,12 +330,18 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
 
     internal void ShowMarquee(Rect bounds, IndexRange rows, bool append)
     {
-        using (var context = marqueeDrawing.Open())
-            context.DrawRectangle(SelectionBrush, FocusPen, bounds);
+        marqueeBounds = bounds;
+        DrawMarquee(bounds);
         if (marqueeRows == rows && marqueeAppend == append) return;
         marqueeRows = rows;
         marqueeAppend = append;
         SelectionAppearanceChanged();
+    }
+
+    private void DrawMarquee(Rect bounds)
+    {
+        using var context = marqueeDrawing.Open();
+        context.DrawRectangle(grid.MarqueeBackground ?? DefaultSelectionBrush, focusPen, bounds);
     }
 
     internal void ClearMarquee()
@@ -329,6 +349,7 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
         if (marqueeRows is null) return;
         using (marqueeDrawing.Open()) { }
         marqueeRows = null;
+        marqueeBounds = null;
         SelectionAppearanceChanged();
     }
 
@@ -340,6 +361,7 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
         // for the committed selection, marquee preview and keyboard focus outline.
         var spans = grid.HighlightSelectionByColumn ? VisibleSelectionSpans() : null;
         if (spans is { Count: 0 }) return;
+        var brush = grid.SelectionBackground ?? DefaultSelectionBrush;
         var preview = marqueeRows is { } drag ? new IndexRange(Math.Max(rows.Start, drag.Start), Math.Min(rows.End, drag.End)) : default;
         var hasPreview = preview.Start < preview.End;
         if ((marqueeRows is null || marqueeAppend) && grid.SelectedRows.Count > 0)
@@ -347,13 +369,13 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
             {
                 if (hasPreview)
                 {
-                    DrawSelectedRows(context, range.Start, Math.Min(range.End, preview.Start), spans);
-                    DrawSelectedRows(context, Math.Max(range.Start, preview.End), range.End, spans);
+                    DrawSelectedRows(context, range.Start, Math.Min(range.End, preview.Start), spans, brush);
+                    DrawSelectedRows(context, Math.Max(range.Start, preview.End), range.End, spans, brush);
                 }
                 else
-                    DrawSelectedRows(context, range.Start, range.End, spans);
+                    DrawSelectedRows(context, range.Start, range.End, spans, brush);
             }
-        if (hasPreview) DrawSelectedRows(context, preview.Start, preview.End, spans);
+        if (hasPreview) DrawSelectedRows(context, preview.Start, preview.End, spans, brush);
         if (marqueeRows is not null) return;
         var focused = grid.FocusedRow;
         if (focused < rows.Start || focused >= rows.End) return;
@@ -365,24 +387,24 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
                 DrawFocusOutline(context, new Rect(left, focusBounds.Y, width, focusBounds.Height));
     }
 
-    private static void DrawFocusOutline(DrawingContext context, Rect focusBounds)
+    private void DrawFocusOutline(DrawingContext context, Rect focusBounds)
     {
         if (focusBounds.Height > 1 && focusBounds.Width > 1)
         {
             focusBounds.Inflate(-0.5, -0.5);
-            context.DrawRectangle(null, FocusPen, focusBounds);
+            context.DrawRectangle(null, focusPen, focusBounds);
         }
     }
 
-    private void DrawSelectedRows(DrawingContext context, int start, int end, List<(double Left, double Width)>? spans)
+    private void DrawSelectedRows(DrawingContext context, int start, int end, List<(double Left, double Width)>? spans, Brush brush)
     {
         if (start >= end) return;
         var bounds = RowBounds(start, end);
         if (spans is null)
-            context.DrawRectangle(SelectionBrush, null, bounds);
+            context.DrawRectangle(brush, null, bounds);
         else
             foreach (var (left, width) in spans)
-                context.DrawRectangle(SelectionBrush, null, new Rect(left, bounds.Y, width, bounds.Height));
+                context.DrawRectangle(brush, null, new Rect(left, bounds.Y, width, bounds.Height));
     }
 
     private Rect RowBounds(int start, int end)
@@ -399,18 +421,18 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
         return brush;
     }
 
-    private static Pen CreateFocusPen()
+    private static Pen CreateFocusPen(Brush brush)
     {
-        var pen = new Pen(SystemColors.HighlightBrush, 1);
-        pen.Freeze();
+        var pen = new Pen(brush, 1);
+        if (brush.IsFrozen) pen.Freeze();
         return pen;
     }
 
     private void DrawHeader(DrawingContext context, RenderStyle style)
     {
-        context.DrawRectangle(style.Palette.Header, null, new Rect(0, 0, ViewportWidth, HeaderHeight));
+        context.DrawRectangle(style.Header, null, new Rect(0, 0, ViewportWidth, HeaderHeight));
         DrawHeaderColumns(context, style, VisibleColumns, HorizontalOffset);
-        context.DrawRectangle(style.Palette.Separator, null, new Rect(0, HeaderHeight - 1, ViewportWidth, 1));
+        context.DrawRectangle(style.Separator, null, new Rect(0, HeaderHeight - 1, ViewportWidth, 1));
         context.DrawDrawing(columnDropIndicator);
     }
 
@@ -439,7 +461,7 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
                     ? ascendingArrow : descendingArrow);
                 context.Pop();
             }
-            context.DrawRectangle(style.Palette.Separator, null, new Rect(x + width - 1, 8, 1, 16));
+            context.DrawRectangle(style.Separator, null, new Rect(x + width - 1, 8, 1, 16));
         }
     }
 
@@ -575,7 +597,7 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
             (sender, _) => (sender as GridSurface)?.RequestDraw()));
 
     private sealed record RenderStyle(Typeface Face, CultureInfo Culture, FlowDirection Direction, double Size,
-        Brush Foreground, GridPalette Palette, double PixelsPerDip, TextFormattingMode FormattingMode);
+        Brush Foreground, Brush Background, Brush Header, Brush Separator, double PixelsPerDip, TextFormattingMode FormattingMode);
     private readonly record struct TextDrawing(DrawingGroup Drawing, double TopOffset);
 }
 

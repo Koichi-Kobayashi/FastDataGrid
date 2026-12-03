@@ -8,6 +8,80 @@ namespace FastDataGrid.Tests;
 
 internal static partial class Program
 {
+    private static async Task AppearanceBrushTests()
+    {
+        var grid = new FastDataGrid { ItemsSource = new[] { "", "", "", "", "" } };
+        grid.Columns.Add(new FastDataGridTextColumn { Width = 120 });
+        var surface = grid.Surface;
+        var counters = surface.EnableSelectionPreview(retainBackground: true);
+        var window = new Window { Width = 360, Height = 280, Content = grid, ShowInTaskbar = false };
+        GridPalette.SetPalette(grid, GridPalette.Dark);
+        grid.SetResourceReference(FastDataGrid.BackgroundProperty, "body");
+        grid.SetResourceReference(FastDataGrid.HeaderBackgroundProperty, "header");
+        grid.SetResourceReference(FastDataGrid.SeparatorBrushProperty, "divider");
+        grid.SetResourceReference(FastDataGrid.SelectionBackgroundProperty, "selection");
+        grid.SetResourceReference(FastDataGrid.FocusBorderBrushProperty, "outline");
+        grid.SetResourceReference(FastDataGrid.MarqueeBackgroundProperty, "marquee");
+        try
+        {
+            await Paint(window.Show);
+            var pixels = Capture(surface);
+            Equal(0xFF141D2Au, Pixel(pixels, 85, 96));
+            await Paint(() =>
+            {
+                window.Resources["body"] = Brushes.White;
+                window.Resources["header"] = Brushes.LightGray;
+                window.Resources["divider"] = Brushes.Black;
+                window.Resources["selection"] = Brushes.Red;
+                window.Resources["outline"] = Brushes.Green;
+                window.Resources["marquee"] = Brushes.Yellow;
+            });
+            pixels = Capture(surface);
+            Equal(0xFFFFFFFFu, Pixel(pixels, 85, 96));
+            Equal(0xFFD3D3D3u, Pixel(pixels, 85, 10));
+            Equal(0xFF000000u, Pixel(pixels, 85, GridSurface.HeaderHeight - 0.5));
+
+            var draws = counters.BodyDraws;
+            var formats = counters.TextFormats;
+            await Paint(() =>
+            {
+                grid.Focus();
+                grid.SelectedIndex = 0;
+            });
+            Equal(true, grid.IsKeyboardFocused);
+            pixels = Capture(surface);
+            Equal(0xFFFF0000u, Pixel(pixels, 85, 45));
+            Equal(0xFF008000u, Pixel(pixels, 0.4, 45));
+            await Paint(() => surface.ShowMarquee(new(160, 96, 90, 50), new(1, 2), append: false));
+            pixels = Capture(surface);
+            Equal(0xFFFF0000u, Pixel(pixels, 85, 72));
+            Equal(0xFFFFFF00u, Pixel(pixels, 200, 112));
+            await Paint(() =>
+            {
+                window.Resources["selection"] = Brushes.Blue;
+                window.Resources["outline"] = Brushes.Purple;
+                window.Resources["marquee"] = Brushes.Cyan;
+            });
+            pixels = Capture(surface);
+            Equal(0xFF0000FFu, Pixel(pixels, 85, 72));
+            Equal(0xFF00FFFFu, Pixel(pixels, 200, 112));
+            await Paint(surface.ClearMarquee);
+            pixels = Capture(surface);
+            Equal(0xFF800080u, Pixel(pixels, 0.4, 45));
+            Equal(0xFF0000FFu, Pixel(pixels, 85, 45));
+            Equal(draws, counters.BodyDraws);
+            Equal(formats, counters.TextFormats);
+        }
+        finally { window.Close(); }
+
+        uint Pixel(byte[] pixels, double x, double y)
+        {
+            var dpi = VisualTreeHelper.GetDpi(surface);
+            var stride = (int)Math.Ceiling(surface.ActualWidth * dpi.DpiScaleX) * 4;
+            return BitConverter.ToUInt32(pixels, (int)(y * dpi.DpiScaleY) * stride + (int)(x * dpi.DpiScaleX) * 4);
+        }
+    }
+
     private static async Task ColumnSelectionHighlightTests()
     {
         var grid = new FastDataGrid { ItemsSource = new[] { "a", "b", "c" } };

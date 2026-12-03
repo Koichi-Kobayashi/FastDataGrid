@@ -59,6 +59,7 @@ internal static partial class Program
                 await AutomationClientLifetime();
                 await MarqueeSelectionTests();
                 await ColumnSelectionHighlightTests();
+                await AppearanceBrushTests();
                 await SelectionPreviewTests();
                 await ScrollDrawingTests();
                 await ComparisonGridHorizontalScroll();

@@ -108,15 +108,15 @@ internal sealed partial class GridSurface
     private void DrawRetainedScene(DrawingContext context, RenderStyle style)
     {
         var region = new Rect(0, HeaderHeight, ViewportWidth, ViewportHeight);
-        context.DrawRectangle(style.Palette.Background, null, region);
+        context.DrawRectangle(style.Background, null, region);
         context.PushClip(new RectangleGeometry(region));
         context.DrawDrawing(selectionDrawing);
         context.DrawDrawing(retainedCells);
         context.DrawDrawing(marqueeDrawing);
         context.Pop();
-        context.DrawRectangle(style.Palette.Header, null, new Rect(0, 0, ViewportWidth, HeaderHeight));
+        context.DrawRectangle(style.Header, null, new Rect(0, 0, ViewportWidth, HeaderHeight));
         context.DrawDrawing(retainedHeaders);
-        context.DrawRectangle(style.Palette.Separator, null, new Rect(0, HeaderHeight - 1, ViewportWidth, 1));
+        context.DrawRectangle(style.Separator, null, new Rect(0, HeaderHeight - 1, ViewportWidth, 1));
         context.DrawDrawing(columnDropIndicator);
     }
 }
