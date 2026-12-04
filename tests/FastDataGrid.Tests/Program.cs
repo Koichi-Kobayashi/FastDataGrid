@@ -561,6 +561,11 @@ internal static partial class Program
         try
         {
             await Paint(window.Show);
+            // 同じ文字列・同じ列幅でも、列が異なればキャッシュの描画位置を補正する。
+            var repeatedText = Capture(surface);
+            await Paint(() => surface.RetainScrollDrawing = false);
+            Equal(true, repeatedText.SequenceEqual(Capture(surface)));
+            await Paint(() => surface.RetainScrollDrawing = true);
             var previousRows = surface.VisibleRows;
             var columns = surface.VisibleColumns;
             var visualCount = Comparison.VisualCount(grid);

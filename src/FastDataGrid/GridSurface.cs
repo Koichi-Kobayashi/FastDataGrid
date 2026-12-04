@@ -514,6 +514,7 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
         const double padding = 8;
         if (width <= padding * 2 || string.IsNullOrEmpty(text)) return;
         var key = (text, width, isHeader);
+        var position = new Point(x + padding, y + height / 2);
         if (!textCache.TryGetValue(key, out var textDrawing))
         {
             if (selectionPreview is { } preview) preview.TextFormats++;
@@ -527,7 +528,6 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
             };
             // Retain shaped text, including fallback and bidi, instead of formatting it again on every scroll.
             var drawing = new DrawingGroup();
-            var topOffset = 0d;
             var optimizeText = retainScrollDrawing && !layered;
             using (var target = drawing.Open())
             {
@@ -535,14 +535,16 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
                 {
                     // DrawText populates FormattedText's metrics. Reading Height first formats an extra time.
                     target.DrawText(formatted, new Point());
-                    topOffset = -formatted.Height / 2;
                 }
                 else
                 {
                     target.DrawText(formatted, new Point(0, -formatted.Height / 2));
                 }
             }
-            textDrawing = new TextDrawing(drawing, topOffset);
+            // 保持描画では文字の位置も描画グループに持たせ、セルごとの平行移動用グループを省く。
+            if (optimizeText)
+                drawing.Transform = new TranslateTransform(position.X, position.Y - formatted.Height / 2);
+            textDrawing = new TextDrawing(drawing, optimizeText ? position : default);
             if (drawing.CanFreeze && style.Foreground.IsFrozen)
             {
                 drawing.Freeze();
@@ -558,7 +560,14 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
                 }
             }
         }
-        context.PushTransform(new TranslateTransform(x + padding, y + height / 2 + textDrawing.TopOffset));
+        // 同じ文字列を異なる列で使うときは、キャッシュした位置との差だけを移動する。
+        var offset = position - textDrawing.Position;
+        if (offset.X == 0 && offset.Y == 0)
+        {
+            context.DrawDrawing(textDrawing.Drawing);
+            return;
+        }
+        context.PushTransform(new TranslateTransform(offset.X, offset.Y));
         context.DrawDrawing(textDrawing.Drawing);
         context.Pop();
     }
@@ -615,7 +624,7 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
 
     private sealed record RenderStyle(Typeface Face, CultureInfo Culture, FlowDirection Direction, double Size,
         Brush Foreground, Brush Background, Brush Header, Brush Separator, double PixelsPerDip, TextFormattingMode FormattingMode);
-    private readonly record struct TextDrawing(DrawingGroup Drawing, double TopOffset);
+    private readonly record struct TextDrawing(DrawingGroup Drawing, Point Position);
 }
 
 internal sealed class SelectionPreview(bool retainBackground)

@@ -14,7 +14,7 @@
 
 アイコンを `DrawImage`、文字を `FormattedText` と `DrawText` で描画します。文字キャッシュは最大4,096件を保持し、満杯になると最も古く追加された1件を置き換えます。2,048文字を超える文字列は保持せず、書体・DPI・ブラシ・テーマ・言語・文字方向・整形モードが変わると初期化します。色などが固定されている場合に文字描画の DrawingGroup を Freeze します。
 
-文字の行高には `DrawText` が描画時に計算した値を使います。描画前の高さ測定を省き、中央揃えは描画グループの位置で適用します。 [WPF 10 の FormattedText 実装](https://github.com/dotnet/wpf/blob/v10.0.0/src/Microsoft.DotNet.Wpf/src/PresentationCore/System/Windows/Media/FormattedText.cs#L1524-L1551)
+文字の行高には `DrawText` が描画時に計算した値を使います。描画前の高さ測定を省き、中央揃えの位置はキャッシュする描画グループに持たせます。同じ位置で再利用するときは平行移動用の描画グループを作らず、別の列などで再利用するときは位置の差だけを適用します。[WPF 10 の FormattedText 実装](https://github.com/dotnet/wpf/blob/v10.0.0/src/Microsoft.DotNet.Wpf/src/PresentationCore/System/Windows/Media/FormattedText.cs#L1524-L1551)
 
 | 方式 | 用途 |
 | --- | --- |
