@@ -71,7 +71,8 @@ public sealed partial class FastDataGrid
         SortCoreAsync(column, direction, cancellationToken);
 
     internal async Task<bool> SortCoreAsync(FastDataGridColumn column, ListSortDirection direction,
-        CancellationToken cancellationToken, bool useCollationKeys = true, Action<SortTimings>? reportTimings = null)
+        CancellationToken cancellationToken, bool useCollationKeys = true, Action<SortTimings>? reportTimings = null,
+        bool useCachedPropertyGetter = true)
     {
         VerifyAccess();
         ArgumentNullException.ThrowIfNull(column);
@@ -97,11 +98,12 @@ public sealed partial class FastDataGrid
             var count = RowCount;
             var culture = Culture;
             var keys = new object?[count];
+            var readKey = useCachedPropertyGetter ? column.CreateSortKeyReader() : column.ReadSortKey;
             var slice = Stopwatch.GetTimestamp();
             for (var row = 0; row < count; row++)
             {
                 token.ThrowIfCancellationRequested();
-                keys[row] = RowOrder.SnapshotKey(column.ReadSortKey(items[row]), culture);
+                keys[row] = RowOrder.SnapshotKey(readKey(items[row]), culture);
                 // ソートキーの取得中も入力を処理できるよう、作業を分割してその合間に UI スレッドの制御を戻す。
                 if ((row & 127) == 127 && Stopwatch.GetElapsedTime(slice).TotalMilliseconds >= 4)
                 {

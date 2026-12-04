@@ -66,6 +66,7 @@ internal static partial class Program
                 await ComparisonGridHorizontalScroll();
                 CollationOrdering();
                 await SortingUpdatedKeys();
+                await SortingBindingReaders();
                 await SortingTests();
                 Console.WriteLine($"PASS: {checks} assertions in STA host, plus external UIA assertions.");
                 app.Shutdown(0);
@@ -789,7 +790,7 @@ internal static partial class Program
     {
         var rows = Enumerable.Range(0, 9_000).Select(i => new Row(i.ToString(), $"key-{i:D5}")).ToArray();
         var grid = new FastDataGrid { ItemsSource = rows };
-        var column = new FastDataGridTextColumn { SortKeySelector = item => ((Row)item!).Name };
+        var column = new FastDataGridTextColumn { Binding = new Binding(nameof(Row.Name)) };
         grid.Columns.Add(column);
         grid.SelectedIndex = 100;
         var timing = default(SortTimings);
@@ -809,6 +810,97 @@ internal static partial class Program
     }
 
     private sealed record SortableRow(string Id, int? Score);
+
+    private static async Task SortingBindingReaders()
+    {
+        var first = new SortableRow("first", 9);
+        var second = new SortableRow("second", 10);
+        var other = new OtherSortableRow(2);
+        var grid = new FastDataGrid { ItemsSource = new object?[] { first, other, second, null } };
+        var column = new FastDataGridTextColumn { Binding = new Binding(nameof(SortableRow.Score)) };
+        grid.Columns.Add(column);
+        Equal(true, await grid.SortAsync(column, ListSortDirection.Ascending));
+        Equal<object?>(null, grid.Row(0));
+        Equal<object?>(other, grid.Row(1));
+        Equal<object?>(first, grid.Row(2));
+        Equal<object?>(second, grid.Row(3));
+
+        grid.ItemsSource = new[] { new NestedSortableRow(first), new NestedSortableRow(second) };
+        column.Binding = new Binding("Child.Score");
+        Equal(true, await grid.SortAsync(column, ListSortDirection.Descending));
+        Equal(second, ((NestedSortableRow)grid.Row(0)!).Child);
+        column.ValueSelector = row => ((NestedSortableRow)row!).Child.Id;
+        Equal(true, await grid.SortAsync(column, ListSortDirection.Ascending));
+        Equal(first, ((NestedSortableRow)grid.Row(0)!).Child);
+        column.SortKeySelector = row => -((NestedSortableRow)row!).Child.Score;
+        Equal(true, await grid.SortAsync(column, ListSortDirection.Ascending));
+        Equal(second, ((NestedSortableRow)grid.Row(0)!).Child);
+        column.SortKeySelector = null;
+        column.ValueSelector = null;
+
+        var low = new DescriptorSortableRow(1);
+        var high = new DescriptorSortableRow(2);
+        var provider = new SortDescriptionProvider();
+        TypeDescriptor.AddProvider(provider, typeof(DescriptorSortableRow));
+        try
+        {
+            grid.ItemsSource = new[] { low, high };
+            column.Binding = new Binding(nameof(DescriptorSortableRow.Score));
+            Equal(true, await grid.SortAsync(column, ListSortDirection.Ascending));
+            Equal(high, grid.Row(0));
+        }
+        finally { TypeDescriptor.RemoveProvider(provider, typeof(DescriptorSortableRow)); }
+
+        var throwing = new ThrowingSortableRow();
+        grid.ItemsSource = new[] { throwing };
+        column.Binding = new Binding(nameof(ThrowingSortableRow.Score));
+        Exception? error = null;
+        grid.SortFailed += (_, e) => error = e.Error;
+        Equal(false, await grid.SortHeaderAsync(0));
+        Equal(1, throwing.GetCount);
+        Equal(true, error is System.Reflection.TargetInvocationException { InnerException: InvalidOperationException });
+        Equal(false, grid.IsSorting);
+    }
+
+    private sealed record OtherSortableRow(int? Score);
+    private sealed record NestedSortableRow(SortableRow Child);
+    private sealed record DescriptorSortableRow(int Score);
+
+    private sealed class ThrowingSortableRow
+    {
+        public int GetCount { get; private set; }
+        public int Score
+        {
+            get
+            {
+                GetCount++;
+                throw new InvalidOperationException("Getter failed.");
+            }
+        }
+    }
+
+    private sealed class SortDescriptionProvider() : TypeDescriptionProvider(TypeDescriptor.GetProvider(typeof(DescriptorSortableRow)))
+    {
+        public override ICustomTypeDescriptor GetTypeDescriptor(Type objectType, object? instance) =>
+            new SortTypeDescriptor(base.GetTypeDescriptor(objectType, instance));
+    }
+
+    private sealed class SortTypeDescriptor(ICustomTypeDescriptor? parent) : CustomTypeDescriptor(parent)
+    {
+        public override PropertyDescriptorCollection GetProperties() => new([new SortScoreDescriptor()]);
+    }
+
+    private sealed class SortScoreDescriptor() : PropertyDescriptor(nameof(DescriptorSortableRow.Score), [])
+    {
+        public override Type ComponentType => typeof(DescriptorSortableRow);
+        public override Type PropertyType => typeof(int);
+        public override bool IsReadOnly => true;
+        public override object GetValue(object? component) => -((DescriptorSortableRow)component!).Score;
+        public override bool CanResetValue(object component) => false;
+        public override bool ShouldSerializeValue(object component) => false;
+        public override void ResetValue(object component) => throw new NotSupportedException();
+        public override void SetValue(object? component, object? value) => throw new NotSupportedException();
+    }
 
     private static async Task Lifecycle()
     {

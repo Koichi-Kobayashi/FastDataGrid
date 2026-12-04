@@ -30,6 +30,10 @@ internal static class Program
                 ["--sort", var output] => SortBenchmark.Run(output),
                 ["--sort-fresh", var output] => SortBenchmark.Run(output, fresh: true),
                 ["--sort-compare", var output] => SortBenchmark.Run(output, compare: true),
+                ["--binding-access", var output] => BindingBenchmark.Access(output),
+                ["--binding-sort", var output] => SortBenchmark.RunBindingComparison(output),
+                ["--binding-ui-worker", var mode, var rows, var output] =>
+                    BindingUi(mode, int.Parse(rows), output),
                 _ => RunMatrix(args)
             };
         }
@@ -45,6 +49,9 @@ internal static class Program
             Console.WriteLine("       FastDataGrid.Benchmarks --sort output.json");
             Console.WriteLine("       FastDataGrid.Benchmarks --sort-fresh output.json");
             Console.WriteLine("       FastDataGrid.Benchmarks --sort-compare output.json");
+            Console.WriteLine("       FastDataGrid.Benchmarks --binding-access output.json");
+            Console.WriteLine("       FastDataGrid.Benchmarks --binding-sort output.json");
+            Console.WriteLine("       FastDataGrid.Benchmarks --binding-ui-worker mode rows output.json");
             return 0;
         }
         var output = Path.GetFullPath(args.ElementAtOrDefault(0) ?? "artifacts/benchmark.json");
@@ -122,11 +129,12 @@ internal static class Program
         return app.Run();
     }
 
-    private static async Task<Trial> Measure(GridKind kind, SampleRow[] items, SampleRow[] replacement,
-        int frames, int columns, bool uia, string path)
+    private static async Task<Trial> Measure(GridKind kind, Array items, Array replacement,
+        int frames, int columns, bool uia, string path, Func<GridAdapter>? factory = null, Action? update = null)
     {
         var w = new Window { Width = 1080, Height = 680, ResizeMode = ResizeMode.NoResize,
             WindowStyle = WindowStyle.None, ShowInTaskbar = false, Title = "FastDataGrid benchmark" };
+        if (factory is not null) w.ShowActivated = false;
         var metrics = new Dictionary<string, double>();
         Process? client = null;
         var clientStop = path + ".uia-stop";
@@ -140,7 +148,7 @@ internal static class Program
             var allocatedBefore = GC.GetTotalAllocatedBytes(true);
             var collections = Enumerable.Range(0, 3).Select(GC.CollectionCount).ToArray();
             var start = Stopwatch.GetTimestamp();
-            var adapter = Comparison.Create(kind, 28, columns, fastFactory: () => CreateFastGrid(kind));
+            var adapter = factory?.Invoke() ?? Comparison.Create(kind, 28, columns, fastFactory: () => CreateFastGrid(kind));
             metrics["CreateMs"] = Ms(start);
             w.Content = adapter.Element;
             var firstFrame = Comparison.NextFrame();
@@ -217,6 +225,23 @@ internal static class Program
             metrics["AllocationBytes"] = GC.GetTotalAllocatedBytes(true) - allocatedBefore;
             for (var i = 0; i < 3; i++) metrics[$"Gen{i}Collections"] = GC.CollectionCount(i) - collections[i];
             metrics["RetainedManagedDeltaBytes"] = GC.GetTotalMemory(true) - heapBefore;
+            if (update is not null)
+            {
+                adapter.Scroll(0, 0);
+                await Comparison.NextFrame(renderedRequestedOffset);
+                var updatedFrame = Comparison.NextFrame(renderedRequestedOffset);
+                var updatedAt = Stopwatch.GetTimestamp();
+                var updateCpu = process.TotalProcessorTime;
+                var updateAllocated = GC.GetTotalAllocatedBytes(true);
+                update();
+                metrics["BatchNotifyMs"] = Ms(updatedAt);
+                var input = w.Dispatcher.InvokeAsync(() => Ms(updatedAt), DispatcherPriority.Input);
+                await updatedFrame;
+                metrics["UpdateToRenderCallbackMs"] = Ms(updatedAt);
+                metrics["UpdateToInputQueueMs"] = await input;
+                metrics["UpdateCpuMs"] = (process.TotalProcessorTime - updateCpu).TotalMilliseconds;
+                metrics["UpdateAllocatedBytes"] = GC.GetTotalAllocatedBytes(true) - updateAllocated;
+            }
             var uiaQueries = 0;
             if (client is not null)
             {
@@ -229,7 +254,7 @@ internal static class Program
                 if (client.ExitCode != 0) throw new InvalidOperationException("UIA sampler failed.");
                 uiaQueries = int.Parse(File.ReadAllText(clientResult));
             }
-            var fresh = Comparison.Create(kind, 28, columns,
+            var fresh = factory?.Invoke() ?? Comparison.Create(kind, 28, columns,
                 fastFactory: () => CreateFastGrid(kind));
             var emptyFrame = Comparison.NextFrame();
             w.Content = fresh.Element;
@@ -256,6 +281,39 @@ internal static class Program
             }
             w.Close();
         }
+    }
+
+    private static int BindingUi(string mode, int count, string output)
+    {
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        app.Startup += async (_, _) =>
+        {
+            try
+            {
+                var data = BindingBenchmark.Data(count);
+                var replacement = (BindingBenchmark.Row[])data.Clone();
+                var trials = new List<Trial>();
+                const int repeats = 2;
+                const int frames = 16;
+                for (int i = 0; i <= repeats; i++)
+                    trials.Add(await Measure(GridKind.Fast, data, replacement, frames, BindingBenchmark.ColumnCount,
+                        false, output, () => BindingBenchmark.CreateGrid(mode), () => BindingBenchmark.Update(data)));
+                var warm = trials[0].Metrics.Keys.ToDictionary(name => name,
+                    name => Statistics.From(trials.Skip(1).Select(trial => trial.Metrics[name])));
+                File.WriteAllText(output, JsonSerializer.Serialize(new
+                {
+                    Mode = mode, Rows = count, WarmTrials = repeats, ScrollFramesPerTrial = frames,
+                    Runtime = RuntimeInformation.FrameworkDescription, OS = RuntimeInformation.OSDescription,
+                    CPU = Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER"),
+                    Cold = trials[0], Warm = warm,
+                    WarmFrames = Statistics.From(trials.Skip(1).SelectMany(trial => trial.RenderIntervals)),
+                    Trials = trials.Skip(1).ToArray()
+                }, json));
+                app.Shutdown(0);
+            }
+            catch (Exception ex) { Console.Error.WriteLine(ex); app.Shutdown(1); }
+        };
+        return app.Run();
     }
 
     private static FastDataGrid CreateFastGrid(GridKind kind)

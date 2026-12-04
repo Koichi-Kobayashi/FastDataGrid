@@ -5,7 +5,7 @@ using System.Windows.Media;
 
 namespace FastDataGrid;
 
-public abstract class FastDataGridColumn : INotifyPropertyChanged
+public abstract partial class FastDataGridColumn : INotifyPropertyChanged
 {
     internal const double MaximumWidth = 1_000_000;
     private string header = "";
@@ -99,19 +99,23 @@ public abstract class FastDataGridColumn : INotifyPropertyChanged
             foreach (var segment in Segments)
             {
                 if (value is null) break;
-                var key = (value.GetType(), segment);
-                if (!properties.TryGetValue(key, out var property))
-                {
-                    // プロパティ記述子の検索結果を再利用し、異なる型の行を多く扱う列でもキャッシュに上限を設ける。
-                    property = TypeDescriptor.GetProperties(key.Item1).Find(segment, false);
-                    if (properties.Count >= 256) properties.Clear();
-                    properties[key] = property;
-                }
-                value = property?.GetValue(value);
+                value = FindProperty(value.GetType(), segment)?.GetValue(value);
             }
         }
 
         return value;
+    }
+
+    private PropertyDescriptor? FindProperty(Type type, string name)
+    {
+        var key = (type, name);
+        if (properties.TryGetValue(key, out var property)) return property;
+
+        // プロパティ記述子の検索結果を再利用し、異なる型の行を多く扱う列でもキャッシュに上限を設ける。
+        property = TypeDescriptor.GetProperties(type).Find(name, false);
+        if (properties.Count >= 256) properties.Clear();
+        properties[key] = property;
+        return property;
     }
 
     private string[] Segments => segments ??= Binding?.Path?.Path?.Split('.') ?? [];
