@@ -275,8 +275,12 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
                     if (inset > 8 && icon(item) is { } image)
                         DrawImage(context, image, new Rect(x, y, inset, grid.RowHeight), text.LeadingImageSize);
                 }
+                // 文字のキャッシュは共有し、色の濃さだけをこのセルの描画に適用する。
+                var opacity = (definition as FastDataGridTextColumn)?.TextOpacitySelector?.Invoke(item) ?? 1;
+                if (opacity < 1) context.PushOpacity(Math.Max(0, opacity));
                 DrawText(context, definition.Text(item, style.Culture), x + inset, y,
                     definition.Width - inset, grid.RowHeight, style, false);
+                if (opacity < 1) context.Pop();
             }
         }
     }

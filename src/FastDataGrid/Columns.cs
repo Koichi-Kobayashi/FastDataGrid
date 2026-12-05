@@ -126,7 +126,19 @@ public abstract partial class FastDataGridColumn : INotifyPropertyChanged
 public sealed class FastDataGridTextColumn : FastDataGridColumn
 {
     private Func<object?, ImageSource?>? leadingImageSelector;
+    private Func<object?, double>? textOpacitySelector;
     private double leadingImageSize = 18;
+
+    /// <summary>行データから文字の不透明度を取得します。同じデリゲートを再設定すると外部状態の変更を反映します。</summary>
+    public Func<object?, double>? TextOpacitySelector
+    {
+        get => textOpacitySelector;
+        set
+        {
+            textOpacitySelector = value;
+            Changed(nameof(TextOpacitySelector));
+        }
+    }
 
     public Func<object?, ImageSource?>? LeadingImageSelector
     {

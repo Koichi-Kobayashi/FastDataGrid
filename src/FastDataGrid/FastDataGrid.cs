@@ -242,6 +242,11 @@ public sealed partial class FastDataGrid : Decorator
 
     private void ColumnChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(FastDataGridTextColumn.TextOpacitySelector))
+        {
+            surface.RequestDraw();
+            return;
+        }
         if (e.PropertyName == nameof(FastDataGridColumn.ShowSelectionHighlight))
         {
             // Changing the highlighted columns affects only the selection layer.
