@@ -13,6 +13,7 @@ internal sealed partial class FastDataGridAutomationPeer(FastDataGrid grid)
     private long revision = -1;
     private IndexRange rows;
     private IndexRange columns;
+    private IndexRange groups;
 
     internal FastDataGrid Grid => grid;
     protected override string GetClassNameCore() => nameof(FastDataGrid);
@@ -107,8 +108,14 @@ internal sealed partial class FastDataGridAutomationPeer(FastDataGrid grid)
         PromoteVisiblePlaceholder();
         var children = new List<AutomationPeer>();
         if (grid.Columns.Count != 0) children.Add(HeaderGroup());
+        var group = groups.Start;
         for (var row = rows.Start; row < rows.End; row++)
+        {
+            while (group < groups.End && grid.RowGroups!.Headers[group].FirstRow <= row)
+                children.Add(new GroupHeaderPeer(this, group++, revision));
             children.Add(Part(row, -1));
+        }
+        while (group < groups.End) children.Add(new GroupHeaderPeer(this, group++, revision));
         if (placeholder is { } virtualRow) children.Add(virtualRow);
         return children;
     }
@@ -140,7 +147,8 @@ internal sealed partial class FastDataGridAutomationPeer(FastDataGrid grid)
     {
         if (detached) return;
         // WPF owns the cached child list. Leave viewport peers lazy when no provider is active.
-        if (revision == grid.Revision && rows == grid.Surface.VisibleRows && columns == grid.Surface.VisibleColumns)
+        if (revision == grid.Revision && rows == grid.Surface.VisibleRows && columns == grid.Surface.VisibleColumns &&
+            groups == grid.Surface.VisibleGroups)
             return;
         foreach (var part in parts.Values)
             if (part.IsRow) part.ResetChildrenCache();
@@ -152,7 +160,8 @@ internal sealed partial class FastDataGridAutomationPeer(FastDataGrid grid)
     {
         var nextRows = grid.Surface.VisibleRows;
         var nextColumns = grid.Surface.VisibleColumns;
-        if (revision == grid.Revision && rows == nextRows && columns == nextColumns) return;
+        var nextGroups = grid.Surface.VisibleGroups;
+        if (revision == grid.Revision && rows == nextRows && columns == nextColumns && groups == nextGroups) return;
         var retained = new Dictionary<(int, int), GridPartPeer>();
         // 表示範囲の移動では重なるピアを再利用できる。リビジョンが変わると、同じインデックスが別の要素を指すことがある。
         if (revision == grid.Revision)
@@ -172,6 +181,58 @@ internal sealed partial class FastDataGridAutomationPeer(FastDataGrid grid)
         revision = grid.Revision;
         rows = nextRows;
         columns = nextColumns;
+        groups = nextGroups;
+    }
+
+    private sealed class GroupHeaderPeer(FastDataGridAutomationPeer owner, int index, long revision)
+        : GridPartPeer(owner, -1, 0, revision), IExpandCollapseProvider, IInvokeProvider
+    {
+        private FastDataGridGroupHeader Header
+        {
+            get
+            {
+                Owner.CheckAttached();
+                CheckAvailable();
+                return Grid.RowGroups!.Headers[index];
+            }
+        }
+
+        protected override string GetNameCore() => Header.Title;
+        protected override string GetClassNameCore() => "FastDataGridGroupHeader";
+        protected override string GetAutomationIdCore() => $"group/{index}";
+        protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.HeaderItem;
+        protected override Rect GetBoundingRectangleCore()
+        {
+            _ = Header;
+            return Grid.Surface.GroupHeaderBounds(index);
+        }
+        protected override bool IsContentElementCore() => true;
+        public override object? GetPattern(PatternInterface patternInterface) => patternInterface switch
+        {
+            PatternInterface.ExpandCollapse => this,
+            PatternInterface.Invoke when Header.SelectionLabel is not null &&
+                Grid.SelectionMode == DataGridSelectionMode.Extended => this,
+            _ => base.GetPattern(patternInterface)
+        };
+
+        ExpandCollapseState IExpandCollapseProvider.ExpandCollapseState =>
+            Header.IsExpanded ? ExpandCollapseState.Expanded : ExpandCollapseState.Collapsed;
+
+        void IExpandCollapseProvider.Expand() => SetExpanded(true);
+        void IExpandCollapseProvider.Collapse() => SetExpanded(false);
+        void IInvokeProvider.Invoke()
+        {
+            _ = Header;
+            if (!Grid.IsEnabled) throw new ElementNotEnabledException();
+            Grid.SelectGroupRows(index);
+        }
+
+        private void SetExpanded(bool expanded)
+        {
+            _ = Header;
+            if (!Grid.IsEnabled) throw new ElementNotEnabledException();
+            Grid.SetGroupExpanded(index, expanded);
+        }
     }
 
     private class GridPartPeer(FastDataGridAutomationPeer owner, int row, int column, long revision) : AutomationPeer

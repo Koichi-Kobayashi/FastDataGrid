@@ -62,14 +62,14 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
         _ => throw new ArgumentOutOfRangeException(nameof(index))
     };
 
-    internal IndexRange VisibleRows => IndexRange.Rows(grid.RowCount, VerticalOffset, ViewportHeight, grid.RowHeight);
+    internal IndexRange VisibleRows => RowsInArea(VerticalOffset, VerticalOffset + ViewportHeight);
     internal IndexRange VisibleColumns => grid.Layout.Visible(HorizontalOffset, ViewportWidth);
 
     public bool CanHorizontallyScroll { get; set; }
     public bool CanVerticallyScroll { get; set; }
     public ScrollViewer? ScrollOwner { get; set; }
     public double ExtentWidth => grid.Layout.Extent;
-    public double ExtentHeight => grid.RowCount * grid.RowHeight;
+    public double ExtentHeight => (grid.RowGroups?.SlotCount ?? grid.RowCount) * grid.RowHeight;
     public double ViewportWidth { get; private set; }
     public double ViewportHeight { get; private set; }
     public double HorizontalOffset { get; private set; }
@@ -246,8 +246,9 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
             context.DrawDrawing(selectionDrawing);
         }
         for (var row = rows.Start; row < rows.End; row++)
-            DrawRow(context, style, columns, row, HorizontalOffset, HeaderHeight + row * grid.RowHeight - VerticalOffset);
+            DrawRow(context, style, columns, row, HorizontalOffset, HeaderHeight + grid.RowTop(row) - VerticalOffset);
         DrawGridLines(context, style, grid.GridLinesVisibility);
+        DrawGroupHeaders(context, style);
         context.DrawDrawing(marqueeDrawing);
         context.Pop();
     }
@@ -414,7 +415,16 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
     private void DrawSelectedRows(DrawingContext context, int start, int end, List<(double Left, double Width)>? spans, Brush brush)
     {
         if (start >= end) return;
-        var bounds = RowBounds(start, end);
+        if (grid.RowGroups is not null)
+        {
+            for (var row = start; row < end; row++) DrawSelectionBounds(context, RowBounds(row, row + 1), spans, brush);
+            return;
+        }
+        DrawSelectionBounds(context, RowBounds(start, end), spans, brush);
+    }
+
+    private static void DrawSelectionBounds(DrawingContext context, Rect bounds, List<(double Left, double Width)>? spans, Brush brush)
+    {
         if (spans is null)
             context.DrawRectangle(brush, null, bounds);
         else
@@ -424,8 +434,8 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
 
     private Rect RowBounds(int start, int end)
     {
-        var top = Math.Max(HeaderHeight, HeaderHeight + start * grid.RowHeight - VerticalOffset);
-        var bottom = Math.Min(HeaderHeight + ViewportHeight, HeaderHeight + end * grid.RowHeight - VerticalOffset);
+        var top = Math.Max(HeaderHeight, HeaderHeight + grid.RowTop(start) - VerticalOffset);
+        var bottom = Math.Min(HeaderHeight + ViewportHeight, HeaderHeight + grid.RowTop(end - 1) + grid.RowHeight - VerticalOffset);
         return new Rect(0, top, ViewportWidth, Math.Max(0, bottom - top));
     }
 
@@ -583,14 +593,16 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
         if (point.X < 0 || point.X >= ViewportWidth || point.Y < 0 || point.Y >= RenderSize.Height) return null;
         var column = grid.Layout.Hit(point.X + HorizontalOffset);
         if (column < 0) return null;
-        var row = point.Y < HeaderHeight ? -1 : (long)((point.Y - HeaderHeight + VerticalOffset) / grid.RowHeight);
-        return row >= grid.RowCount && row >= 0 ? null : new((int)row, column);
+        if (point.Y < HeaderHeight) return new(-1, column);
+        var row = HitBodyRow(point);
+        return row < 0 ? null : new(row, column);
     }
 
     internal int HitBodyRow(Point point)
     {
         if (!IsBodyPoint(point)) return -1;
         var row = (long)((point.Y - HeaderHeight + VerticalOffset) / grid.RowHeight);
+        if (grid.RowGroups is { } groups) return groups.RowAt(row);
         return row < grid.RowCount ? (int)row : -1;
     }
 
@@ -601,7 +613,7 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
     {
         var x = column < 0 ? 0 : grid.Layout.Start(column) - HorizontalOffset;
         var width = column < 0 ? ViewportWidth : grid.Columns[column].Width;
-        var y = row < 0 ? 0 : HeaderHeight + row * grid.RowHeight - VerticalOffset;
+        var y = row < 0 ? 0 : HeaderHeight + grid.RowTop(row) - VerticalOffset;
         var clip = row < 0 ? new Rect(0, 0, ViewportWidth, Math.Min(HeaderHeight, ActualHeight)) :
             new Rect(0, HeaderHeight, ViewportWidth, ViewportHeight);
         var bounds = Rect.Intersect(new Rect(x + leftInset, y, width - leftInset, row < 0 ? HeaderHeight : grid.RowHeight), clip);

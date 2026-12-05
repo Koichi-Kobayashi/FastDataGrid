@@ -60,7 +60,7 @@ public sealed partial class FastDataGrid
         if (!drag.HasMoved) return;
 
         var bounds = MarqueeBounds(drag, position);
-        var rows = GetMarqueeRows(RowCount, RowHeight, bounds.Top, bounds.Bottom);
+        var rows = surface.MarqueeRows(bounds.Top, bounds.Bottom);
         bounds.Offset(-HorizontalOffset, GridSurface.HeaderHeight - VerticalOffset);
         // ドラッグ中は描画レイヤーでプレビューし、マウスボタンを離したときに選択状態を一度だけ更新する。
         surface.ShowMarquee(bounds, rows, drag.Append);
@@ -97,7 +97,7 @@ public sealed partial class FastDataGrid
         if (drag.HasMoved || PastDragThreshold(drag.Origin, position))
         {
             var bounds = MarqueeBounds(drag, position);
-            ApplyMarqueeSelection(GetMarqueeRows(RowCount, RowHeight, bounds.Top, bounds.Bottom),
+            ApplyMarqueeSelection(surface.MarqueeRows(bounds.Top, bounds.Bottom),
                 drag.Append, MarqueeContentPoint(position).Y < drag.ContentOrigin.Y);
         }
         else if (drag.ClickRow >= 0)

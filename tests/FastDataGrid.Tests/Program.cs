@@ -49,6 +49,7 @@ internal static partial class Program
                 ColumnLayoutState();
                 RowSelectionRanges();
                 SelectionDataChanges();
+                await GroupedRows();
                 // Check collection before the suite exercises cross-process UI Automation.
                 await Lifecycle();
                 await WindowTests();

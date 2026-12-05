@@ -91,7 +91,11 @@ public sealed partial class FastDataGrid : Decorator
             ObserveRows(new(0, 0));
             CancelPendingSort();
         };
-        IsKeyboardFocusedChanged += (_, _) => surface.SelectionAppearanceChanged();
+        IsKeyboardFocusedChanged += (_, _) =>
+        {
+            surface.SelectionAppearanceChanged();
+            if (keyboardGroup >= 0) surface.RequestDraw();
+        };
     }
 
     internal bool LayeredDrawing { get => surface.LayeredDrawing; set => surface.LayeredDrawing = value; }
@@ -128,7 +132,7 @@ public sealed partial class FastDataGrid : Decorator
             surface.SetHorizontalOffset(Reveal(Layout.Start(column), Columns[column].Width,
                 HorizontalOffset, surface.ViewportWidth));
         }
-        surface.SetVerticalOffset(Reveal(rowIndex * RowHeight, RowHeight, VerticalOffset, surface.ViewportHeight));
+        surface.SetVerticalOffset(Reveal(RowTop(rowIndex), RowHeight, VerticalOffset, surface.ViewportHeight));
     }
 
     private static double Reveal(double start, double length, double offset, double viewport)
@@ -171,6 +175,7 @@ public sealed partial class FastDataGrid : Decorator
         if (subscribedSource is not null)
             CollectionChangedEventManager.RemoveHandler(subscribedSource, SourceChanged);
         items = IndexedItems.Create(source);
+        UpdateRowGroups();
         subscribedSource = source as INotifyCollectionChanged;
         if (subscribedSource is not null)
             CollectionChangedEventManager.AddHandler(subscribedSource, SourceChanged);
@@ -191,6 +196,7 @@ public sealed partial class FastDataGrid : Decorator
                 type.GetGenericTypeDefinition() == typeof(IReadOnlyList<>)))
             items = IndexedItems.Create(source);
         ResetSortForSource();
+        UpdateRowGroups();
         InvalidateIdentity();
         Refresh();
         RemapSelection(e);
@@ -315,6 +321,36 @@ public sealed partial class FastDataGrid : Decorator
             return;
         }
         var modifiers = Keyboard.Modifiers;
+        if (modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.Enter &&
+            keyboardGroup >= 0 && SelectGroupRows(keyboardGroup))
+        {
+            e.Handled = true;
+            return;
+        }
+        if (modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && RowGroups is { } groups &&
+            e.Key is Key.Left or Key.Right or Key.Up or Key.Down)
+        {
+            var group = keyboardGroup >= 0 ? keyboardGroup : currentIndex >= 0
+                ? Math.Max(0, groups.LastHeaderBeforeRow(ViewIndex(currentIndex))) : 0;
+            if (e.Key is Key.Up or Key.Down)
+            {
+                keyboardGroup = Math.Clamp(group + (e.Key == Key.Up ? -1 : 1), 0, groups.Headers.Length - 1);
+                surface.RevealGroupHeader(keyboardGroup);
+            }
+            else
+            {
+                keyboardGroup = group;
+                SetGroupExpanded(group, e.Key == Key.Right);
+            }
+            surface.RequestDraw();
+            e.Handled = true;
+            return;
+        }
+        if (keyboardGroup >= 0)
+        {
+            keyboardGroup = -1;
+            surface.RequestDraw();
+        }
         if (HandleSelectionKey(e.Key, modifiers))
         {
             e.Handled = true;
@@ -341,6 +377,20 @@ public sealed partial class FastDataGrid : Decorator
         base.OnMouseLeftButtonDown(e);
         if (e.Handled) return;
         var position = e.GetPosition(surface);
+        var group = surface.HitGroupHeader(position);
+        if (group >= 0)
+        {
+            keyboardGroup = group;
+            Focus();
+            if (e.ClickCount == 1 && RowGroups is { } groups && group < groups.Headers.Length)
+            {
+                if (!surface.HitGroupSelection(group, position) || !SelectGroupRows(group))
+                    SetGroupExpanded(group, !groups.Headers[group].IsExpanded);
+            }
+            e.Handled = true;
+            return;
+        }
+        keyboardGroup = -1;
         if (TryBeginColumnResize(position) || TryBeginColumnHeaderPress(position))
         {
             e.Handled = true;

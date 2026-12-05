@@ -89,14 +89,19 @@ internal sealed partial class GridSurface
                             DrawRow(target, style, columns, row, columnOrigin, 0);
                         visibleRowDrawings.Add(row, drawing);
                     }
-                    context.PushTransform(new TranslateTransform(0, (row - rows.Start) * grid.RowHeight));
+                    context.PushTransform(new TranslateTransform(0, grid.RowTop(row) - grid.RowTop(rows.Start)));
                     context.DrawDrawing(drawing);
                     context.Pop();
                 }
         }
         // 可視範囲が変わらない間は、セルとヘッダーの描画を平行移動するだけで位置を更新できる。
         cellsOffset.X = headersOffset.X = columnOrigin - HorizontalOffset;
-        cellsOffset.Y = HeaderHeight + rows.Start * grid.RowHeight - VerticalOffset;
+        cellsOffset.Y = HeaderHeight + grid.RowTop(rows.Start) - VerticalOffset;
+        if (grid.RowGroups is not null || retainedGroups.Children.Count != 0)
+        {
+            using var context = retainedGroups.Open();
+            DrawGroupHeaders(context, style);
+        }
         UpdateGridLines(style);
         if (grid.RowHoverBackground is not null) UpdateHoverDrawing();
         UpdateSelectionDrawing();
@@ -128,6 +133,7 @@ internal sealed partial class GridSurface
         context.DrawDrawing(selectionDrawing);
         context.DrawDrawing(retainedCells);
         if (gridLinesDrawing is { } lines) context.DrawDrawing(lines);
+        context.DrawDrawing(retainedGroups);
         context.DrawDrawing(marqueeDrawing);
         context.Pop();
         context.DrawRectangle(style.Header, null, new Rect(0, 0, ViewportWidth, HeaderHeight));

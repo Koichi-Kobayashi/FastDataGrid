@@ -71,7 +71,7 @@ internal sealed partial class GridSurface
             var thickness = 1 / dpi.DpiScaleY;
             for (var row = rows.Start; row < rows.End; row++)
             {
-                var edge = HeaderHeight + (row + 1) * grid.RowHeight - VerticalOffset;
+                var edge = HeaderHeight + grid.RowTop(row) + grid.RowHeight - VerticalOffset;
                 var y = SnapLineEnd(edge, dpi.DpiScaleY);
                 if (y - thickness < HeaderHeight || edge > HeaderHeight + ViewportHeight) continue;
                 // 列の右に余白がある場合も、行の境界は一覧の右端まで続ける。

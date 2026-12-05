@@ -80,6 +80,8 @@ public sealed partial class FastDataGrid
             throw new ArgumentException("Choose a sortable column from this grid.", nameof(column));
         if (direction is not (ListSortDirection.Ascending or ListSortDirection.Descending))
             throw new ArgumentOutOfRangeException(nameof(direction));
+        // A grouped source owns the order within each group. Its Sorting handler can request that order.
+        if (RowGroups is not null) return false;
         if (cancellationToken.IsCancellationRequested) return false;
 
         sortRequest?.Cancel();
