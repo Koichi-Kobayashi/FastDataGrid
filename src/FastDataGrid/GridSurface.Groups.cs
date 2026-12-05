@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 
 namespace FastDataGrid;
@@ -6,6 +7,7 @@ namespace FastDataGrid;
 internal sealed partial class GridSurface
 {
     private readonly DrawingGroup retainedGroups = new();
+    private Dictionary<(string Text, bool IsTitle), double>? groupTextWidths;
 
     internal IndexRange RowsInArea(double top, double bottom)
     {
@@ -33,7 +35,7 @@ internal sealed partial class GridSurface
         ? groups.HeaderAt(SlotAt(point.Y - HeaderHeight + VerticalOffset)) : -1;
 
     internal bool HitGroupSelection(int group, Point point) =>
-        grid.RowGroups!.Headers[group].SelectionLabel is not null && GroupSelectionRect(group).Contains(point);
+        GroupSelectionRect(grid.RowGroups!.Headers[group], GroupHeaderRect(group), GetStyle()).Contains(point);
 
     internal void RevealGroupHeader(int group)
     {
@@ -55,11 +57,32 @@ internal sealed partial class GridSurface
         HeaderHeight + grid.RowGroups!.HeaderSlot(index) * grid.RowHeight - VerticalOffset,
         ViewportWidth, grid.RowHeight);
 
-    private Rect GroupSelectionRect(int index)
+    private static double GroupTitleStart(FastDataGridGroupHeader header) => 23 + header.Depth * 14d;
+
+    private Rect GroupSelectionRect(FastDataGridGroupHeader header, Rect row, RenderStyle style)
     {
-        var rect = GroupHeaderRect(index);
-        double width = Math.Min(96, Math.Max(0, rect.Width - 32));
-        return new Rect(rect.Right - width - 4, rect.Y + 2, width, Math.Max(0, rect.Height - 4));
+        if (header.SelectionLabel is not { Length: > 0 } label ||
+            grid.SelectionMode != DataGridSelectionMode.Extended || row.Height <= 4) return Rect.Empty;
+        var titleStart = GroupTitleStart(header);
+        double width = GroupTextWidth(label, style, isTitle: false) + 18;
+        double lastStart = row.Right - width - 8;
+        if (lastStart <= titleStart + 16) return Rect.Empty;
+        // 見出しの表示幅でボタンの位置を決め、幅が足りないときは見出しを省略表示する。
+        double start = Math.Min(titleStart + GroupTextWidth(header.Title, style, isTitle: true) + 16, lastStart);
+        return new Rect(start, row.Y + 2, width, row.Height - 4);
+    }
+
+    private double GroupTextWidth(string text, RenderStyle style, bool isTitle)
+    {
+        var key = (text, isTitle);
+        var widths = groupTextWidths ??= new();
+        if (widths.TryGetValue(key, out var width)) return width;
+        var formatted = new FormattedText(text, style.Culture, style.Direction, TextTypeface(style, isTitle),
+            style.Size, style.Foreground, null, style.FormattingMode, style.PixelsPerDip) { MaxLineCount = 1 };
+        width = Math.Ceiling(formatted.WidthIncludingTrailingWhitespace);
+        if (widths.Count >= 256) widths.Clear();
+        widths.Add(key, width);
+        return width;
     }
 
     private void DrawGroupHeaders(DrawingContext context, RenderStyle style)
@@ -73,22 +96,20 @@ internal sealed partial class GridSurface
             context.DrawRectangle(style.Background, null, rect);
             context.DrawRectangle(style.Header, null, rect);
             context.DrawRectangle(style.Separator, null, new Rect(0, rect.Bottom - 1, rect.Width, 1));
-            var inset = 8 + header.Depth * 14d;
+            var titleStart = GroupTitleStart(header);
+            var inset = titleStart - 15;
             if (inset >= rect.Width) continue;
             DrawText(context, header.IsExpanded ? "▾" : "▸", inset, rect.Y, 15, rect.Height, style, false);
             var textEnd = rect.Right;
-            if (header.SelectionLabel is { } label && grid.SelectionMode == System.Windows.Controls.DataGridSelectionMode.Extended)
+            var button = GroupSelectionRect(header, rect, style);
+            if (!button.IsEmpty)
             {
-                var button = GroupSelectionRect(index);
-                if (button.Width > 8)
-                {
-                    textEnd = button.Left - 4;
-                    context.DrawRoundedRectangle(style.Separator, null, button, 3, 3);
-                    DrawText(context, label, button.X + 8, button.Y, button.Width - 8, button.Height, style, false);
-                }
+                textEnd = button.Left;
+                context.DrawRoundedRectangle(style.Separator, null, button, 3, 3);
+                DrawText(context, header.SelectionLabel!, button.X, button.Y, button.Width, button.Height, style, false);
             }
-            if (inset + 15 < textEnd)
-                DrawText(context, header.Title, inset + 15, rect.Y, textEnd - inset - 15, rect.Height, style, false);
+            if (titleStart < textEnd)
+                DrawText(context, header.Title, titleStart, rect.Y, textEnd - titleStart, rect.Height, style, true);
             if (index == grid.FocusedGroup)
                 DrawFocusOutline(context, rect);
         }

@@ -27,6 +27,10 @@ internal static partial class Program
             Point heading = grid.Surface.TranslatePoint(new Point(20, GridSurface.HeaderHeight + 5), grid);
             Equal(0, grid.HitTestGroupHeader(heading));
             Equal<FastDataGridHit?>(null, grid.HitTestCell(heading));
+            var groupCenter = GridSurface.HeaderHeight + grid.RowHeight / 2;
+            Equal(false, grid.Surface.HitGroupSelection(0, new Point(38, groupCenter)));
+            Equal(true, grid.Surface.HitGroupSelection(0, new Point(75, groupCenter)));
+            Equal(false, grid.Surface.HitGroupSelection(0, new Point(250, groupCenter)));
             Equal(24d, grid.GetRowVerticalOffset(0));
             Equal(96d, grid.GetRowVerticalOffset(2));
             Equal((0, 3), grid.GetVisibleRowRange());
@@ -66,7 +70,7 @@ internal static partial class Program
         public int Count => expanded ? AllRows.Length : 1;
         public string this[int index] => AllRows[expanded ? index : index + 2];
         public IReadOnlyList<FastDataGridGroupHeader> GroupHeaders =>
-            [new(0, "First", expanded) { SelectionLabel = "2" }, new(expanded ? 2 : 0, "Second", true)];
+            [new(0, "First", expanded) { SelectionLabel = "(2)" }, new(expanded ? 2 : 0, "Second", true)];
         public event NotifyCollectionChangedEventHandler? CollectionChanged;
 
         public void SetGroupExpanded(int groupIndex, bool isExpanded)

@@ -216,6 +216,7 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
         if (style != previousStyle)
         {
             ClearTextCache();
+            groupTextWidths?.Clear();
             previousStyle = style;
             retainedSceneDirty = true;
         }
@@ -528,9 +529,7 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
         if (!textCache.TryGetValue(key, out var textDrawing))
         {
             if (selectionPreview is { } preview) preview.TextFormats++;
-            var face = isHeader
-                ? new Typeface(style.Face.FontFamily, style.Face.Style, FontWeights.SemiBold, style.Face.Stretch)
-                : style.Face;
+            var face = TextTypeface(style, isHeader);
             var formatted = new FormattedText(text, style.Culture, style.Direction, face, style.Size,
                 style.Foreground, null, style.FormattingMode, style.PixelsPerDip)
             {
@@ -581,6 +580,10 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
         context.DrawDrawing(textDrawing.Drawing);
         context.Pop();
     }
+
+    private static Typeface TextTypeface(RenderStyle style, bool isHeader) => isHeader
+        ? new Typeface(style.Face.FontFamily, style.Face.Style, FontWeights.SemiBold, style.Face.Stretch)
+        : style.Face;
 
     private void ClearTextCache()
     {
