@@ -169,7 +169,8 @@ public sealed class FastDataGridTextColumn : FastDataGridColumn
     }
 
     // アイコンがない項目も同じ位置に文字を描き、行ごとに名前の開始位置がずれないようにする。
-    internal double LeadingImageSlot => leadingImageSelector is null ? 0 : Math.Min(Width, leadingImageSize + 8);
+    internal double LeadingImageSlot => Math.Min(Width, DesiredLeadingImageSlot);
+    internal double DesiredLeadingImageSlot => leadingImageSelector is null ? 0 : leadingImageSize + 8;
 }
 
 /// <summary>セルに WPF の画像ソースを描画する列です。</summary>

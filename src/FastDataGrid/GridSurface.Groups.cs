@@ -77,8 +77,7 @@ internal sealed partial class GridSurface
         var key = (text, isTitle);
         var widths = groupTextWidths ??= new();
         if (widths.TryGetValue(key, out var width)) return width;
-        var formatted = new FormattedText(text, style.Culture, style.Direction, TextTypeface(style, isTitle),
-            style.Size, style.Foreground, null, style.FormattingMode, style.PixelsPerDip) { MaxLineCount = 1 };
+        var formatted = FormatText(text, style, isTitle);
         width = Math.Ceiling(formatted.WidthIncludingTrailingWhitespace);
         if (widths.Count >= 256) widths.Clear();
         widths.Add(key, width);

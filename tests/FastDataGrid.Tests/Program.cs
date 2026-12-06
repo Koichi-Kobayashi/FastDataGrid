@@ -53,6 +53,7 @@ internal static partial class Program
                 // Check collection before the suite exercises cross-process UI Automation.
                 await Lifecycle();
                 await WindowTests();
+                await ColumnAutoFit();
                 await AutomationScrollLimits();
                 await AutomationSelectionTests();
                 await AutomationVirtualizationTests();

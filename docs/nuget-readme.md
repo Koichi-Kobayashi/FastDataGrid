@@ -8,7 +8,7 @@ FastDataGrid は .NET 10 と .NET 11 に対応する Windows 向けの WPF デ�
 
 ```powershell
 dotnet new wpf -n QuickStart -f net10.0
-dotnet add QuickStart/QuickStart.csproj package FastDataGrid --version 0.1.0-preview.1
+dotnet add QuickStart/QuickStart.csproj package FastDataGrid --version 0.2.0
 ```
 
 ## 一覧を表示する

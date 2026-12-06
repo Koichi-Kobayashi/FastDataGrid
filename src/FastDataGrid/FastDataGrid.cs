@@ -404,7 +404,7 @@ public sealed partial class FastDataGrid : Decorator
             return;
         }
         keyboardGroup = -1;
-        if (TryBeginColumnResize(position) || TryBeginColumnHeaderPress(position))
+        if (HandleColumnResizeGrip(position, e.ClickCount) || TryBeginColumnHeaderPress(position))
         {
             e.Handled = true;
             return;

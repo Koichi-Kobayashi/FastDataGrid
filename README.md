@@ -28,7 +28,7 @@ WPF の .NET 10 または .NET 11 プロジェクトから NuGet パッケージ
 </fast:FastDataGrid>
 ```
 
-画像列の値は WPF の `ImageSource` です。表示範囲のルート項目について `INotifyPropertyChanged` を監視します。列幅は DIP 単位で、ヘッダー右端のドラッグまたは `Columns[i].Width` で変更できます。ドラッグを無効にするには `CanUserResizeColumns="False"` を設定します。セルの座標からの特定には `HitTestCell`、インデックスを指定した表示には `ScrollIntoView` を使用できます。左右キーは横スクロール、上下と PageUp / PageDown、Home / End は行移動と選択に使います。
+画像列の値は WPF の `ImageSource` です。表示範囲のルート項目について `INotifyPropertyChanged` を監視します。列幅は DIP 単位で、ヘッダー右端のドラッグまたは `Columns[i].Width` で変更できます。ヘッダー右端の境界をダブルクリックすると、見出しと表示中のセルに合わせて幅を調整します。ドラッグとダブルクリックによる幅変更は `CanUserResizeColumns="False"` で無効にできます。セルの座標からの特定には `HitTestCell`、インデックスを指定した表示には `ScrollIntoView` を使用できます。左右キーは横スクロール、上下と PageUp / PageDown、Home / End は行移動と選択に使います。
 
 ヘッダーの中央をドラッグすると挿入位置が線で表示され、ドロップで `Columns` の順序が変わります。表示範囲の左右端では、ドラッグ中に横へスクロールします。ユーザーによる列の並べ替えを無効にするには `CanUserReorderColumns="False"` を設定します。
 
@@ -89,7 +89,7 @@ Phase 1 の100万行・7列の比較では、最適化 DataGrid に対して初�
 - [バインディング](docs/binding.md) · [選択](docs/selection.md) · [UI Automation](docs/automation.md)
 - [Fast Explorer の調査と互換性](docs/compatibility.md) · [ロードマップ](docs/roadmap.md)
 
-行の単一・複数選択、`SelectedItem` / `SelectedIndex` バインディング、Ctrl・Shift・Ctrl+A に対応しています。テキスト列のヘッダーをクリックすると昇順・降順が切り替わり、選択とフォーカスは同じ項目に残ります。ホストがグループ情報を渡す場合は `IFastDataGridGroupedItems` を使えます。UI Automation は Grid、GridItem、Table、TableItem、Selection、SelectionItem、ItemContainer、VirtualizedItem、Scroll、ScrollItem に対応しています。セル選択、編集、セルテンプレート、列の自動生成、可変行高は今後の範囲です。公開 API は標準 DataGrid の完全互換ではありません。NuGet 向けにはプレビューパッケージを用意しています。
+行の単一・複数選択、`SelectedItem` / `SelectedIndex` バインディング、Ctrl・Shift・Ctrl+A に対応しています。テキスト列のヘッダーをクリックすると昇順・降順が切り替わり、選択とフォーカスは同じ項目に残ります。ホストがグループ情報を渡す場合は `IFastDataGridGroupedItems` を使えます。UI Automation は Grid、GridItem、Table、TableItem、Selection、SelectionItem、ItemContainer、VirtualizedItem、Scroll、ScrollItem に対応しています。セル選択、編集、セルテンプレート、列の自動生成、可変行高は今後の範囲です。公開 API は標準 DataGrid の完全互換ではありません。[更新履歴](CHANGELOG.md)
 
 [MIT License](LICENSE)
 

@@ -39,11 +39,18 @@ public sealed partial class FastDataGrid
         return end - HorizontalOffset <= surface.ViewportWidth && end - x <= grip ? column : -1;
     }
 
-    private bool TryBeginColumnResize(Point position)
+    internal bool HandleColumnResizeGrip(Point position, int clickCount)
     {
         var index = HitColumnResizeGrip(position);
         if (index < 0) return false;
         var column = Columns[index];
+        if (clickCount == 2)
+        {
+            if (surface.MeasureColumnContentWidth(column) is { } width && CanUserResizeColumns && IsEnabled)
+                column.Width = Math.Clamp(Math.Ceiling(width), MinimumDragWidth, FastDataGridColumn.MaximumWidth);
+            return true;
+        }
+
         var resize = new ColumnResize(column, position.X, column.Width);
         if (CaptureMouse() && IsMouseCaptured && CanUserResizeColumns && IsEnabled &&
             index < Columns.Count && Columns[index] == column)

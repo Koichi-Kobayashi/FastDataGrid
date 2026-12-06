@@ -11,6 +11,12 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
 {
     internal const double HeaderHeight = 32;
     internal const double HorizontalLineSize = 32;
+    private const double TextPadding = 8;
+    private const double SortIndicatorWidth = 16;
+    private const double MinimumSortIndicatorColumnWidth = 28;
+    private const double DefaultImageSize = 18;
+    private const double ImageHorizontalPadding = 8;
+    private const double ImageVerticalPadding = 4;
     private readonly FastDataGrid grid;
     private readonly DrawingVisual header = new();
     private readonly DrawingGroup columnDropIndicator = new();
@@ -222,6 +228,37 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
         }
         return style;
     }
+
+    internal double? MeasureColumnContentWidth(FastDataGridColumn column)
+    {
+        var revision = grid.Revision;
+        var style = GetStyle();
+        var width = MeasuredTextWidth(column.Header, style, isHeader: true);
+        if (grid.HeaderSortDirection(column).HasValue)
+            width = Math.Max(MinimumSortIndicatorColumnWidth, width + SortIndicatorWidth);
+
+        // 画面外の行の値や画像を取得せず、行仮想化を維持する。
+        var rows = VisibleRows;
+        var leadingImageSlot = (column as FastDataGridTextColumn)?.DesiredLeadingImageSlot ?? 0;
+        for (var row = rows.Start; row < rows.End && grid.Revision == revision; row++)
+        {
+            var item = grid.Row(row);
+            if (column is FastDataGridImageColumn)
+            {
+                if (grid.RowHeight > ImageVerticalPadding &&
+                    column.Read(item, style.Culture, typeof(ImageSource)) is ImageSource { Width: > 0, Height: > 0 })
+                    width = Math.Max(width, Math.Min(DefaultImageSize, grid.RowHeight - ImageVerticalPadding) + ImageHorizontalPadding);
+            }
+            else
+            {
+                width = Math.Max(width, leadingImageSlot + MeasuredTextWidth(column.Text(item, style.Culture), style, isHeader: false));
+            }
+        }
+        return grid.Revision == revision ? width : null;
+    }
+
+    private static double MeasuredTextWidth(string text, RenderStyle style, bool isHeader) =>
+        string.IsNullOrEmpty(text) ? 0 : FormatText(text, style, isHeader).WidthIncludingTrailingWhitespace + TextPadding * 2;
 
     private void DrawBody(DrawingContext context, RenderStyle style)
     {
@@ -483,11 +520,11 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
             var x = grid.Layout.Start(column) - origin;
             var definition = grid.Columns[column];
             var width = definition.Width;
-            var direction = width >= 28 ? grid.HeaderSortDirection(definition) : null;
-            DrawText(context, definition.Header, x, 0, width - (direction.HasValue ? 16 : 0), HeaderHeight, style, true);
+            var direction = width >= MinimumSortIndicatorColumnWidth ? grid.HeaderSortDirection(definition) : null;
+            DrawText(context, definition.Header, x, 0, width - (direction.HasValue ? SortIndicatorWidth : 0), HeaderHeight, style, true);
             if (direction is { } sort)
             {
-                context.PushTransform(new TranslateTransform(x + width - 16, HeaderHeight / 2 - 3));
+                context.PushTransform(new TranslateTransform(x + width - SortIndicatorWidth, HeaderHeight / 2 - 3));
                 context.DrawGeometry(style.Foreground, null, sort == System.ComponentModel.ListSortDirection.Ascending
                     ? ascendingArrow : descendingArrow);
                 context.Pop();
@@ -513,9 +550,9 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
         return shape;
     }
 
-    private static void DrawImage(DrawingContext context, ImageSource image, Rect cell, double maximumSize = 18)
+    private static void DrawImage(DrawingContext context, ImageSource image, Rect cell, double maximumSize = DefaultImageSize)
     {
-        var size = Math.Min(maximumSize, Math.Min(cell.Width - 8, cell.Height - 4));
+        var size = Math.Min(maximumSize, Math.Min(cell.Width - ImageHorizontalPadding, cell.Height - ImageVerticalPadding));
         if (size <= 0 || !(image.Width > 0 && image.Height > 0)) return;
         var scale = size / Math.Max(image.Width, image.Height);
         var width = image.Width * scale;
@@ -526,19 +563,15 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
     private void DrawText(DrawingContext context, string text, double x, double y, double width,
         double height, RenderStyle style, bool isHeader)
     {
-        const double padding = 8;
-        if (width <= padding * 2 || string.IsNullOrEmpty(text)) return;
+        if (width <= TextPadding * 2 || string.IsNullOrEmpty(text)) return;
         var key = (text, width, isHeader);
-        var position = new Point(x + padding, y + height / 2);
+        var position = new Point(x + TextPadding, y + height / 2);
         if (!textCache.TryGetValue(key, out var textDrawing))
         {
             if (selectionPreview is { } preview) preview.TextFormats++;
-            var face = TextTypeface(style, isHeader);
-            var formatted = new FormattedText(text, style.Culture, style.Direction, face, style.Size,
-                style.Foreground, null, style.FormattingMode, style.PixelsPerDip)
-            {
-                MaxTextWidth = width - padding * 2, MaxLineCount = 1, Trimming = TextTrimming.CharacterEllipsis
-            };
+            var formatted = FormatText(text, style, isHeader);
+            formatted.MaxTextWidth = width - TextPadding * 2;
+            formatted.Trimming = TextTrimming.CharacterEllipsis;
             // Retain shaped text, including fallback and bidi, instead of formatting it again on every scroll.
             var drawing = new DrawingGroup();
             var optimizeText = retainScrollDrawing && !layered;
@@ -588,6 +621,10 @@ internal sealed partial class GridSurface : FrameworkElement, IScrollInfo
     private static Typeface TextTypeface(RenderStyle style, bool isHeader) => isHeader
         ? new Typeface(style.Face.FontFamily, style.Face.Style, FontWeights.SemiBold, style.Face.Stretch)
         : style.Face;
+
+    private static FormattedText FormatText(string text, RenderStyle style, bool isHeader) =>
+        new(text, style.Culture, style.Direction, TextTypeface(style, isHeader), style.Size,
+            style.Foreground, null, style.FormattingMode, style.PixelsPerDip) { MaxLineCount = 1 };
 
     private void ClearTextCache()
     {
