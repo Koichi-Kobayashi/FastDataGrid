@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="ja" width="1200" height="530" viewBox="0 0 1200 530" role="img" aria-label="Span.Sort の比較器呼び出し">
+  <title>Span.Sort の比較器呼び出し</title>
+  <desc>仕組み ｜ 同じ net10.0 向け IL を .NET 10 と .NET 11 で実行</desc>
+  <rect width="1200" height="530" fill="#f5f7fa"/>
+  <g font-family="Meiryo, 'Noto Sans JP', sans-serif" fill="#182d44">
+    <text x="48" y="60" font-size="37" font-weight="bold">Span.Sort の比較器呼び出し</text>
+    <text x="49" y="94" font-size="19" fill="#48617a">仕組み ｜ 同じ net10.0 向け IL を .NET 10 と .NET 11 で実行</text>
+      <rect x="48" y="128" width="1104" height="156" rx="16" fill="white"/>
+  <rect x="48" y="311" width="1104" height="156" rx="16" fill="white"/>
+  <text x="76" y="167" font-size="23" font-weight="bold">.NET 10</text>
+  <text x="76" y="350" font-size="23" font-weight="bold">.NET 11</text>
+  <rect x="76" y="187" width="282" height="65" rx="9" fill="#dee7f2"/><rect x="459" y="187" width="282" height="65" rx="9" fill="#f8e5d4"/><rect x="842" y="187" width="282" height="65" rx="9" fill="#dee7f2"/>
+  <rect x="76" y="370" width="282" height="65" rx="9" fill="#d7f0eb"/><rect x="459" y="370" width="282" height="65" rx="9" fill="#d7f0eb"/><rect x="842" y="370" width="282" height="65" rx="9" fill="#d7f0eb"/>
+  <g font-size="18" text-anchor="middle">
+    <text x="217" y="217">Span.Sort に</text><text x="217" y="241">構造体比較器を渡す</text>
+    <text x="600" y="217">IComparer&lt;int&gt; として</text><text x="600" y="241">ボックス化</text>
+    <text x="983" y="217">Comparison&lt;int&gt;.Invoke で</text><text x="983" y="241">間接呼び出し</text>
+    <text x="217" y="400">Span.Sort に</text><text x="217" y="424">構造体比較器を渡す</text>
+    <text x="600" y="400">比較器の型ごとに</text><text x="600" y="424">ソート処理を特殊化</text>
+    <text x="983" y="400">JIT がキー比較を</text><text x="983" y="424">インライン化できる</text>
+  </g>
+  <path d="M371 220h73 m-8-6 8 6-8 6 M754 220h73 m-8-6 8 6-8 6 M371 402h73 m-8-6 8 6-8 6 M754 402h73 m-8-6 8 6-8 6" fill="none" stroke="#576b87" stroke-width="2"/>
+  <text x="49" y="504" font-size="16" fill="#48617a">実装変更は dotnet/runtime #116109。ループ内にはキャンセル確認の分岐が残る場合がある。</text>
+  </g>
+</svg>

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <DisableWinExeOutputInference>true</DisableWinExeOutputInference>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../../src/FastDataGrid/*.cs" Exclude="../../../src/FastDataGrid/FastDataGrid.Sorting.cs" />
+    <Compile Include="obj/StudySorting.g.cs" />
+    <Compile Include="../Core/*.cs" />
+    <Compile Include="../../../shared/Comparison.cs" />
+  </ItemGroup>
+</Project>

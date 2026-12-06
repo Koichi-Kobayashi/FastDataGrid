@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="BenchmarkDotNet" Version="0.15.8" />
+    <Compile Include="../Core/*.cs" />
+    <Compile Include="../../../src/FastDataGrid/RowOrder.cs" Link="RowOrder.cs" />
+    <Compile Include="../../Net11Study/IndexRange.cs" Link="IndexRange.cs" />
+  </ItemGroup>
+</Project>

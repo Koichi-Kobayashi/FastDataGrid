@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="ja" width="1200" height="600" viewBox="0 0 1200 600" role="img" aria-label="WPFでソート要求から描画反映まで">
+  <title>WPFでソート要求から描画反映まで</title>
+  <desc>実測 ｜ int キー、要求から反映後の Rendering コールバックまで、8試行の中央値</desc>
+  <rect width="1200" height="600" fill="#f5f7fa"/>
+  <g font-family="Meiryo, 'Noto Sans JP', sans-serif" fill="#182d44">
+    <text x="48" y="60" font-size="37" font-weight="bold">WPFでソート要求から描画反映まで</text>
+    <text x="49" y="94" font-size="19" fill="#48617a">実測 ｜ int キー、要求から反映後の Rendering コールバックまで、8試行の中央値</text>
+    <rect x='48' y='135' width='532' height='195' rx='14' fill='white'/>
+<text x='70' y='170' font-size='22' font-weight='bold'>100,000 行 ｜ 初回昇順</text>
+<text x='70' y='204' font-size='15'>.NET 10 現行</text>
+<rect x='219' y='190' width='169.3' height='20' rx='4' fill='#576b87'/>
+<text x='398.3' y='205' font-size='16' font-weight='bold'>118.2 ms</text>
+<text x='70' y='234' font-size='15'>.NET 11 現行</text>
+<rect x='219' y='220' width='258' height='20' rx='4' fill='#244469'/>
+<text x='487' y='235' font-size='16' font-weight='bold'>180.1 ms</text>
+<text x='70' y='264' font-size='15'>.NET 10 型付き</text>
+<rect x='219' y='250' width='77.1' height='20' rx='4' fill='#be6a24'/>
+<text x='306.1' y='265' font-size='16' font-weight='bold'>53.8 ms</text>
+<text x='70' y='294' font-size='15'>.NET 11 型付き</text>
+<rect x='219' y='280' width='57.6' height='20' rx='4' fill='#087e73'/>
+<text x='286.6' y='295' font-size='16' font-weight='bold'>40.2 ms</text>
+<rect x='620' y='135' width='532' height='195' rx='14' fill='white'/>
+<text x='642' y='170' font-size='22' font-weight='bold'>100,000 行 ｜ 降順へ切り替え</text>
+<text x='642' y='204' font-size='15'>.NET 10 現行</text>
+<rect x='791' y='190' width='222.5' height='20' rx='4' fill='#576b87'/>
+<text x='1023.5' y='205' font-size='16' font-weight='bold'>41.0 ms</text>
+<text x='642' y='234' font-size='15'>.NET 11 現行</text>
+<rect x='791' y='220' width='258' height='20' rx='4' fill='#244469'/>
+<text x='1059' y='235' font-size='16' font-weight='bold'>47.5 ms</text>
+<text x='642' y='264' font-size='15'>.NET 10 型付き</text>
+<rect x='791' y='250' width='37.7' height='20' rx='4' fill='#be6a24'/>
+<text x='838.7' y='265' font-size='16' font-weight='bold'>6.9 ms</text>
+<text x='642' y='294' font-size='15'>.NET 11 型付き</text>
+<rect x='791' y='280' width='65.5' height='20' rx='4' fill='#087e73'/>
+<text x='866.5' y='295' font-size='16' font-weight='bold'>12.1 ms</text>
+<rect x='48' y='355' width='532' height='195' rx='14' fill='white'/>
+<text x='70' y='390' font-size='22' font-weight='bold'>1,000,000 行 ｜ 初回昇順</text>
+<text x='70' y='424' font-size='15'>.NET 10 現行</text>
+<rect x='219' y='410' width='258' height='20' rx='4' fill='#576b87'/>
+<text x='487' y='425' font-size='16' font-weight='bold'>748.3 ms</text>
+<text x='70' y='454' font-size='15'>.NET 11 現行</text>
+<rect x='219' y='440' width='248.1' height='20' rx='4' fill='#244469'/>
+<text x='477.1' y='455' font-size='16' font-weight='bold'>719.7 ms</text>
+<text x='70' y='484' font-size='15'>.NET 10 型付き</text>
+<rect x='219' y='470' width='55.9' height='20' rx='4' fill='#be6a24'/>
+<text x='284.9' y='485' font-size='16' font-weight='bold'>162.0 ms</text>
+<text x='70' y='514' font-size='15'>.NET 11 型付き</text>
+<rect x='219' y='500' width='43' height='20' rx='4' fill='#087e73'/>
+<text x='272' y='515' font-size='16' font-weight='bold'>124.6 ms</text>
+<rect x='620' y='355' width='532' height='195' rx='14' fill='white'/>
+<text x='642' y='390' font-size='22' font-weight='bold'>1,000,000 行 ｜ 降順へ切り替え</text>
+<text x='642' y='424' font-size='15'>.NET 10 現行</text>
+<rect x='791' y='410' width='246.7' height='20' rx='4' fill='#576b87'/>
+<text x='1047.7' y='425' font-size='16' font-weight='bold'>332.7 ms</text>
+<text x='642' y='454' font-size='15'>.NET 11 現行</text>
+<rect x='791' y='440' width='258' height='20' rx='4' fill='#244469'/>
+<text x='1059' y='455' font-size='16' font-weight='bold'>347.9 ms</text>
+<text x='642' y='484' font-size='15'>.NET 10 型付き</text>
+<rect x='791' y='470' width='35' height='20' rx='4' fill='#be6a24'/>
+<text x='836' y='485' font-size='16' font-weight='bold'>47.3 ms</text>
+<text x='642' y='514' font-size='15'>.NET 11 型付き</text>
+<rect x='791' y='500' width='35.8' height='20' rx='4' fill='#087e73'/>
+<text x='836.8' y='515' font-size='16' font-weight='bold'>48.3 ms</text>
+<text x='49' y='581' font-size='16' fill='#48617a'>図枠ごとに棒の尺度が異なる。初回は元の行順から、降順への切り替えは昇順に整列済みの状態から開始。</text>
+  </g>
+</svg>
