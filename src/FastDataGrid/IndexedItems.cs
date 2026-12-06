@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.ObjectModel;
 
 namespace FastDataGrid;
 
@@ -10,6 +11,20 @@ internal interface IIndexedItems
 
 internal static class IndexedItems
 {
+    internal static Type? GetSealedRowType(IEnumerable? source)
+    {
+        var sourceType = source?.GetType();
+        if (sourceType is null) return null;
+        var rowType = sourceType.IsSZArray ? sourceType.GetElementType() : null;
+        if (sourceType.IsGenericType)
+        {
+            var definition = sourceType.GetGenericTypeDefinition();
+            if (definition == typeof(List<>) || definition == typeof(ObservableCollection<>))
+                rowType = sourceType.GenericTypeArguments[0];
+        }
+        return rowType is { IsClass: true, IsSealed: true } ? rowType : null;
+    }
+
     internal static IIndexedItems Create(IEnumerable? source)
     {
         // 大きな一覧を走査・コピーせずに表示できるよう、インデックスで参照できるデータソースは元のまま使う。

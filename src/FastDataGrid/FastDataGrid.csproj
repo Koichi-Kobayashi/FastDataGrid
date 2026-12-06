@@ -1,4 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup Condition="$([MSBuild]::VersionGreaterThanOrEquals('$(NETCoreAppMaximumVersion)', '11.0'))">
+    <TargetFramework />
+    <TargetFrameworks>net10.0-windows;net11.0-windows</TargetFrameworks>
+  </PropertyGroup>
   <PropertyGroup>
     <PackageId>FastDataGrid</PackageId>
     <Authors>FastDataGrid contributors</Authors>
@@ -7,7 +11,7 @@
     <PackageProjectUrl>https://github.com/Koichi-Kobayashi/FastDataGrid</PackageProjectUrl>
     <RepositoryUrl>https://github.com/Koichi-Kobayashi/FastDataGrid</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
-    <PackageReleaseNotes>.NET 10 WPF向けの初回公開プレビューです。導入ガイドとIntelliSense用のXMLドキュメントを同梱しています。</PackageReleaseNotes>
+    <PackageReleaseNotes>.NET 10と.NET 11のWPFに対応します。導入ガイドとIntelliSense用のXMLドキュメントを同梱しています。</PackageReleaseNotes>
     <PackageTags>wpf;datagrid;virtualization;windows</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>

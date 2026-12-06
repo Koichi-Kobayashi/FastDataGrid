@@ -32,6 +32,7 @@ internal static class Program
                 ["--sort-compare", var output] => SortBenchmark.Run(output, compare: true),
                 ["--binding-access", var output] => BindingBenchmark.Access(output),
                 ["--binding-sort", var output] => SortBenchmark.RunBindingComparison(output),
+                ["--typed-sort", var output] => SortBenchmark.RunBindingComparison(output, typed: true),
                 ["--binding-ui-worker", var mode, var rows, var output] =>
                     BindingUi(mode, int.Parse(rows), output),
                 _ => RunMatrix(args)
@@ -51,6 +52,7 @@ internal static class Program
             Console.WriteLine("       FastDataGrid.Benchmarks --sort-compare output.json");
             Console.WriteLine("       FastDataGrid.Benchmarks --binding-access output.json");
             Console.WriteLine("       FastDataGrid.Benchmarks --binding-sort output.json");
+            Console.WriteLine("       FastDataGrid.Benchmarks --typed-sort output.json");
             Console.WriteLine("       FastDataGrid.Benchmarks --binding-ui-worker mode rows output.json");
             return 0;
         }

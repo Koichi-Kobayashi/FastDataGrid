@@ -68,6 +68,7 @@ internal static partial class Program
                 CollationOrdering();
                 await SortingUpdatedKeys();
                 await SortingBindingReaders();
+                await TypedSorting();
                 await SortingTests();
                 Console.WriteLine($"PASS: {checks} assertions in STA host, plus external UIA assertions.");
                 app.Shutdown(0);

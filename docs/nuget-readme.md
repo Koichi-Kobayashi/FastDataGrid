@@ -1,10 +1,10 @@
 # FastDataGrid
 
-FastDataGrid は .NET 10 / Windows 向けの WPF データグリッドです。表示範囲の行と列だけを描画し、一覧の選択、列の並べ替えとサイズ変更、UI Automation に対応します。
+FastDataGrid は .NET 10 と .NET 11 に対応する Windows 向けの WPF データグリッドです。表示範囲の行と列だけを描画し、一覧の選択、列の並べ替えとサイズ変更、UI Automation に対応します。
 
 ## インストール
 
-.NET 10 SDK をインストールした Windows 環境で実行します。既存の .NET 10 WPF プロジェクトで使う場合は、二行目のプロジェクト名を置き換えてください。
+対象の .NET SDK をインストールした Windows 環境で実行します。例は .NET 10 用です。.NET 11 用のプロジェクトを新規作成する場合は、1行目の `net10.0` を `net11.0` に置き換えてください。既存の WPF プロジェクトでは、2行目のプロジェクト名を置き換えてください。
 
 ```powershell
 dotnet new wpf -n QuickStart -f net10.0

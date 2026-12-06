@@ -72,7 +72,7 @@ public sealed partial class FastDataGrid
 
     internal async Task<bool> SortCoreAsync(FastDataGridColumn column, ListSortDirection direction,
         CancellationToken cancellationToken, bool useCollationKeys = true, Action<SortTimings>? reportTimings = null,
-        bool useCachedPropertyGetter = true)
+        bool useCachedPropertyGetter = true, bool useTypedSortKeys = true)
     {
         VerifyAccess();
         ArgumentNullException.ThrowIfNull(column);
@@ -99,13 +99,15 @@ public sealed partial class FastDataGrid
             token.ThrowIfCancellationRequested();
             var count = RowCount;
             var culture = Culture;
-            var keys = new object?[count];
-            var readKey = useCachedPropertyGetter ? column.CreateSortKeyReader() : column.ReadSortKey;
+            var keys = count > 0 && useCachedPropertyGetter && useTypedSortKeys
+                ? column.TryCreateTypedSortKeys(IndexedItems.GetSealedRowType(ItemsSource), count) : null;
+            keys ??= new ObjectSortKeySnapshot(count,
+                useCachedPropertyGetter ? column.CreateSortKeyReader() : column.ReadSortKey, culture, useCollationKeys);
             var slice = Stopwatch.GetTimestamp();
             for (var row = 0; row < count; row++)
             {
                 token.ThrowIfCancellationRequested();
-                keys[row] = RowOrder.SnapshotKey(readKey(items[row]), culture);
+                keys.Read(row, items[row]);
                 // ソートキーの取得中も入力を処理できるよう、作業を分割してその合間に UI スレッドの制御を戻す。
                 if ((row & 127) == 127 && Stopwatch.GetElapsedTime(slice).TotalMilliseconds >= 4)
                 {
@@ -119,8 +121,7 @@ public sealed partial class FastDataGrid
             var previousOrder = useCollationKeys && ReferenceEquals(SortColumn, column) ? rowOrder : null;
             var previousDirection = SortDirection.GetValueOrDefault();
             var order = count == 0 ? null :
-                await Task.Run(() => previousOrder?.ReorderIfSorted(keys, culture.CompareInfo, previousDirection, direction, token)
-                    ?? RowOrder.Build(keys, culture.CompareInfo, direction, token, useCollationKeys), token);
+                await Task.Run(() => keys.Order(previousOrder, previousDirection, direction, token), token);
             var orderMs = Stopwatch.GetElapsedTime(orderStart).TotalMilliseconds;
             // ワーカーの実行中に新しいソート要求やデータソースの変更があると、この結果は無効になる。
             if (token.IsCancellationRequested || sortRequest != request) return false;

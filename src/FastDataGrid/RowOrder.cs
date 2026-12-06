@@ -25,42 +25,57 @@ internal sealed class RowOrder(int[] sourceByView, int[] viewBySource, int colla
         var preparationStart = Stopwatch.GetTimestamp();
         var collation = useCollationKeys && keys.Length >= 8_192 ? CollationKeys.TryCreate(keys, comparison, token) : null;
         var preparationMs = useCollationKeys ? Stopwatch.GetElapsedTime(preparationStart).TotalMilliseconds : 0;
-        var order = new int[keys.Length];
-        for (var i = 0; i < order.Length; i++) order[i] = i;
-        var descending = direction == ListSortDirection.Descending;
-        int Compare(int left, int right)
+        var comparer = new ObjectIndexComparer(keys, comparison, collation, direction == ListSortDirection.Descending);
+        return BuildOrder(keys.Length, comparer, token, useParallel, collation?.ByteCount ?? 0, preparationMs);
+    }
+
+    internal static RowOrder BuildTyped<T>(T[] keys, bool[]? nullRows, ListSortDirection direction,
+        CancellationToken token) =>
+        BuildOrder(keys.Length, new TypedIndexComparer<T>(keys, nullRows, direction == ListSortDirection.Descending,
+            token), token, useParallel: true, 0, 0);
+
+    private static RowOrder BuildOrder<TComparer>(int length, TComparer comparer, CancellationToken token,
+        bool useParallel, int keyBytes, double preparationMs) where TComparer : struct, IIndexComparer
+    {
+        var order = GC.AllocateUninitializedArray<int>(length);
+        for (var i = 0; i < order.Length; i++)
         {
-            var first = descending ? right : left;
-            var second = descending ? left : right;
-            var result = collation is null ? CompareKeys(keys[first], keys[second], comparison) :
-                collation.Compare(first, second);
-            // 昇順・降順のどちらでも、キーが等しい行は元データでの順序を保つ。
-            return result != 0 ? result : left.CompareTo(right);
+            if ((i & 4095) == 0) token.ThrowIfCancellationRequested();
+            order[i] = i;
         }
         var workers = useParallel && order.Length >= 65_536 && Environment.ProcessorCount > 1
             ? (Environment.ProcessorCount >= 4 ? 4 : 2) : 1;
-        order = SortIndices(order, Compare, workers, token);
-        return Create(order, collation?.ByteCount ?? 0, preparationMs, token);
+        order = SortIndices(order, comparer, workers, token);
+        return Create(order, keyBytes, preparationMs, token);
     }
 
     internal RowOrder? ReorderIfSorted(object?[] keys, CompareInfo comparison, ListSortDirection previous,
-        ListSortDirection requested, CancellationToken token)
+        ListSortDirection requested, CancellationToken token) =>
+        ReorderIfSorted(keys.Length, new ObjectIndexComparer(keys, comparison, null,
+            previous == ListSortDirection.Descending), previous != requested, token);
+
+    internal RowOrder? ReorderTypedIfSorted<T>(T[] keys, bool[]? nullRows, ListSortDirection previous,
+        ListSortDirection requested, CancellationToken token) =>
+        ReorderIfSorted(keys.Length, new TypedIndexComparer<T>(keys, nullRows,
+            previous == ListSortDirection.Descending, token), previous != requested, token);
+
+    private RowOrder? ReorderIfSorted<TComparer>(int length, TComparer comparer, bool reverse,
+        CancellationToken token) where TComparer : struct, IIndexComparer
     {
-        if (keys.Length != sourceByView.Length || keys.Length < 8_192) return null;
-        var reversed = previous == requested ? null : new int[keys.Length];
-        var descending = previous == ListSortDirection.Descending;
+        if (length != sourceByView.Length || length < 8_192) return null;
+        var reversed = reverse ? GC.AllocateUninitializedArray<int>(length) : null;
         var groupStart = 0;
         for (var view = 1; view < sourceByView.Length; view++)
         {
             if ((view & 4095) == 0) token.ThrowIfCancellationRequested();
             var left = sourceByView[view - 1];
             var right = sourceByView[view];
-            var ordered = descending ? CompareKeys(keys[right], keys[left], comparison) : CompareKeys(keys[left], keys[right], comparison);
+            var ordered = comparer.CompareKeys(left, right);
             if (ordered > 0 || ordered == 0 && left > right) return null;
             if (ordered == 0 || reversed is null) continue;
 
             // Reverse groups while keeping source order within each group of equal keys.
-            sourceByView.AsSpan(groupStart, view - groupStart).CopyTo(reversed.AsSpan(keys.Length - view));
+            sourceByView.AsSpan(groupStart, view - groupStart).CopyTo(reversed.AsSpan(length - view));
             groupStart = view;
         }
         token.ThrowIfCancellationRequested();
@@ -71,17 +86,22 @@ internal sealed class RowOrder(int[] sourceByView, int[] viewBySource, int colla
 
     private static RowOrder Create(int[] order, int keyBytes, double preparationMs, CancellationToken token)
     {
-        var inverse = new int[order.Length];
-        for (var i = 0; i < order.Length; i++) inverse[order[i]] = i;
+        var inverse = GC.AllocateUninitializedArray<int>(order.Length);
+        for (var i = 0; i < order.Length; i++)
+        {
+            if ((i & 4095) == 0) token.ThrowIfCancellationRequested();
+            inverse[order[i]] = i;
+        }
         token.ThrowIfCancellationRequested();
         return new RowOrder(order, inverse, keyBytes, preparationMs);
     }
 
-    private static int[] SortIndices(int[] order, Comparison<int> compare, int workers, CancellationToken token)
+    private static int[] SortIndices<TComparer>(int[] order, TComparer comparer, int workers,
+        CancellationToken token) where TComparer : struct, IIndexComparer
     {
         if (workers == 1)
         {
-            SortRange(order, 0, order.Length, compare, token);
+            comparer.SortRange(order, 0, order.Length, token);
             return order;
         }
 
@@ -89,7 +109,7 @@ internal sealed class RowOrder(int[] sourceByView, int[] viewBySource, int colla
         int Boundary(int part) => (int)((long)part * length / workers);
         var options = new ParallelOptions { CancellationToken = token, MaxDegreeOfParallelism = workers };
         Parallel.For(0, workers, options, part =>
-            SortRange(order, Boundary(part), Boundary(part + 1), compare, token));
+            comparer.SortRange(order, Boundary(part), Boundary(part + 1), token));
 
         // 各パスで互いに重ならない範囲をマージし、次のパスでも同じ作業用配列を再利用する。
         var buffer = GC.AllocateUninitializedArray<int>(length);
@@ -99,30 +119,85 @@ internal sealed class RowOrder(int[] sourceByView, int[] viewBySource, int colla
             Parallel.For(0, workers / (size * 2), options, pair =>
             {
                 var first = pair * size * 2;
-                Merge(order, buffer, Boundary(first), Boundary(first + size), Boundary(first + size * 2), compare, token);
+                Merge(order, buffer, Boundary(first), Boundary(first + size), Boundary(first + size * 2), comparer, token);
             });
             (order, buffer) = (buffer, order);
         }
         return order;
     }
 
-    private static void SortRange(int[] order, int start, int end, Comparison<int> compare, CancellationToken token)
+    private interface IIndexComparer : IComparer<int>
     {
-        var checks = 0;
-        var comparer = Comparer<int>.Create((left, right) =>
+        int CompareKeys(int left, int right);
+        void SortRange(int[] order, int start, int end, CancellationToken token);
+    }
+
+    private readonly struct ObjectIndexComparer(object?[] keys, CompareInfo culture, CollationKeys? collation,
+        bool descending) : IIndexComparer
+    {
+        public int CompareKeys(int left, int right)
         {
-            if ((checks++ & 4095) == 0) token.ThrowIfCancellationRequested();
-            return compare(left, right);
-        });
-        try { Array.Sort(order, start, end - start, comparer); }
-        catch (InvalidOperationException error) when (error.InnerException is OperationCanceledException cancellation)
+            var first = descending ? right : left;
+            var second = descending ? left : right;
+            return collation is null ? RowOrder.CompareKeys(keys[first], keys[second], culture) :
+                collation.Compare(first, second);
+        }
+
+        public int Compare(int left, int right) => Stable(CompareKeys(left, right), left, right);
+
+        public void SortRange(int[] order, int start, int end, CancellationToken token)
         {
-            throw new OperationCanceledException(null, cancellation, token);
+            var checks = 0;
+            var keysComparer = this;
+            var comparer = Comparer<int>.Create((left, right) =>
+            {
+                if ((checks++ & 4095) == 0) token.ThrowIfCancellationRequested();
+                return keysComparer.Compare(left, right);
+            });
+            try { Array.Sort(order, start, end - start, comparer); }
+            catch (InvalidOperationException error) when (error.InnerException is OperationCanceledException cancellation)
+            {
+                throw new OperationCanceledException(null, cancellation, token);
+            }
         }
     }
 
-    private static void Merge(int[] source, int[] destination, int start, int middle, int end,
-        Comparison<int> compare, CancellationToken token)
+    private readonly struct TypedIndexComparer<T>(T[] keys, bool[]? nullRows, bool descending,
+        CancellationToken cancellationToken) : IIndexComparer
+    {
+        public int CompareKeys(int left, int right)
+        {
+            var first = descending ? right : left;
+            var second = descending ? left : right;
+            if (nullRows is not null)
+            {
+                if (nullRows[first]) return nullRows[second] ? 0 : -1;
+                if (nullRows[second]) return 1;
+            }
+            return Comparer<T>.Default.Compare(keys[first], keys[second]);
+        }
+
+        public int Compare(int left, int right)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Stable(CompareKeys(left, right), left, right);
+        }
+
+        public void SortRange(int[] order, int start, int end, CancellationToken token)
+        {
+            try { order.AsSpan(start, end - start).Sort(this); }
+            catch (InvalidOperationException error) when (error.InnerException is OperationCanceledException cancellation)
+            {
+                throw new OperationCanceledException(null, cancellation, token);
+            }
+        }
+    }
+
+    // 昇順・降順のどちらでも、キーが等しい行は元データでの順序を保つ。
+    private static int Stable(int result, int left, int right) => result != 0 ? result : left.CompareTo(right);
+
+    private static void Merge<TComparer>(int[] source, int[] destination, int start, int middle, int end,
+        TComparer comparer, CancellationToken token) where TComparer : struct, IIndexComparer
     {
         var left = start;
         var right = middle;
@@ -130,7 +205,7 @@ internal sealed class RowOrder(int[] sourceByView, int[] viewBySource, int colla
         while (left < middle && right < end)
         {
             if ((output & 4095) == 0) token.ThrowIfCancellationRequested();
-            destination[output++] = compare(source[left], source[right]) <= 0 ? source[left++] : source[right++];
+            destination[output++] = comparer.Compare(source[left], source[right]) <= 0 ? source[left++] : source[right++];
         }
         if (left < middle)
             source.AsSpan(left, middle - left).CopyTo(destination.AsSpan(output));

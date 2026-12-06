@@ -17,7 +17,7 @@ internal static class SortBenchmark
     private const int WarmTrials = 3;
     private static readonly TimeSpan ProbeInterval = TimeSpan.FromMilliseconds(8);
 
-    internal static int RunBindingComparison(string output)
+    internal static int RunBindingComparison(string output, bool typed = false)
     {
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         app.Startup += async (_, _) =>
@@ -53,8 +53,9 @@ internal static class SortBenchmark
                     await grid.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
                     var culture = grid.Culture;
 
-                    results.Add(await Compare(nameof(SampleRow.Name), nameColumn,
-                        (left, right) => culture.CompareInfo.Compare(left.Name, right.Name)));
+                    if (!typed)
+                        results.Add(await Compare(nameof(SampleRow.Name), nameColumn,
+                            (left, right) => culture.CompareInfo.Compare(left.Name, right.Name)));
                     results.Add(await Compare(nameof(SampleRow.Id), idColumn,
                         static (left, right) => left.Id.CompareTo(right.Id)));
                     if (!data.AsSpan().SequenceEqual(original))
@@ -67,6 +68,7 @@ internal static class SortBenchmark
                 File.WriteAllText(output, JsonSerializer.Serialize(new
                 {
                     Rows, WarmTrials = warmTrials, Runtime = RuntimeInformation.FrameworkDescription,
+                    Comparison = typed ? "Boxed versus typed" : "Descriptor versus cached getter",
                     OS = RuntimeInformation.OSDescription, CPU = Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER"),
                     Culture = grid.Culture.Name, ProbeIntervalMs = ProbeInterval.TotalMilliseconds, Results = results
                 }, new JsonSerializerOptions { WriteIndented = true }));
@@ -91,13 +93,15 @@ internal static class SortBenchmark
                         Summarize(currentReverse), Summarize(candidateReverse),
                         current, candidate, currentReverse, candidateReverse);
 
-                    async Task RunPair(int trial, bool useCachedPropertyGetter, List<Trial> fresh, List<Trial> reverse)
+                    async Task RunPair(int trial, bool candidateMode, List<Trial> fresh, List<Trial> reverse)
                     {
                         grid.ClearSort();
                         await Comparison.NextFrame(() => grid.Surface.IsScrollDrawingCurrent);
-                        fresh.Add(await Measure(grid, trial, true, false, column, useCachedPropertyGetter));
+                        fresh.Add(await Measure(grid, trial, true, false, column, typed || candidateMode,
+                            useTypedSortKeys: typed && candidateMode));
                         VerifyOrder(grid, data, compare, grid.SortDirection!.Value);
-                        reverse.Add(await Measure(grid, trial + 1, true, false, column, useCachedPropertyGetter));
+                        reverse.Add(await Measure(grid, trial + 1, true, false, column, typed || candidateMode,
+                            useTypedSortKeys: typed && candidateMode));
                         VerifyOrder(grid, data, compare, grid.SortDirection!.Value);
                     }
                 }
@@ -194,7 +198,7 @@ internal static class SortBenchmark
         Program.Statistics.From(trials.Skip(1).Select(t => (double)t.ProcessAllocatedBytes)));
 
     private static async Task<Trial> Measure(FastDataGrid grid, int trial, bool useCollationKeys, bool fresh,
-        FastDataGridColumn column, bool useCachedPropertyGetter = true)
+        FastDataGridColumn column, bool useCachedPropertyGetter = true, bool useTypedSortKeys = true)
     {
         if (fresh) grid.ClearSort();
         var direction = trial % 2 == 0 ? ListSortDirection.Ascending : ListSortDirection.Descending;
@@ -220,7 +224,7 @@ internal static class SortBenchmark
             long uiBefore = GC.GetAllocatedBytesForCurrentThread();
             long processBefore = GC.GetTotalAllocatedBytes(true);
             if (!await grid.SortCoreAsync(column, direction, default, useCollationKeys, value => timings = value,
-                useCachedPropertyGetter))
+                useCachedPropertyGetter, useTypedSortKeys))
                 throw new InvalidOperationException("Sort did not complete.");
             publish = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
             uiAllocation = GC.GetAllocatedBytesForCurrentThread() - uiBefore;

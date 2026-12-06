@@ -101,6 +101,8 @@ Dell Inspiron 5515、AMD Ryzen 7 5700U、8コア／16スレッド、Windows認�
 
 ## 再現手順と出力
 
+独立PoCでの測定を再現する場合は、この報告書を収録したコミット `4686b18` を使用してください。製品側の型付きソートを測る場合は、現行コードの `FastDataGrid.Benchmarks --typed-sort` を使います。
+
 対話Windowsセッション、.NET 10／11のDesktop Runtime、.NET 11 SDKとImageMagickが必要。リポジトリルートで実行する。ベンチの間に別の性能試験を並行実行しない。
 
 ```powershell
@@ -110,6 +112,33 @@ pwsh -NoProfile -File benchmarks/TypedSortStudy/New-StudyFigures.ps1
 ```
 
 [全計測表](typed-sort-validation-results.md) · [BDNの集計CSV](../artifacts/typed-sort-study/micro-summary.csv) · [WPFの集計CSV](../artifacts/typed-sort-study/wpf-summary.csv) · [生データ・診断ログ](../artifacts/typed-sort-study/)
+
+## 製品に統合した経路での追試
+
+製品コードの `FastDataGrid.SortAsync` に、単純なCLRプロパティを型付きで取得する経路を追加した。対象は、sealedな参照型を要素に持つ一次元配列、`List<T>`、`ObservableCollection<T>` のうち、`int`、`long`、`double`、`decimal`、`DateTime` または対応するnullable型の列。既存のCLRアクセサー判定と、並列分割、マージ、逆引き、方向切り替え、Dispatcherでの公開を共有する。
+
+`--typed-sort` では、100万行の `SampleRow.Id` を既存のWPFウィンドウで測定する。キャッシュ済みCLR getterから `object?[]` に格納する経路と、製品の型付き経路を切り替え、各測定の前後でキー順、安定性、双方向インデックス、選択項目を確認した。6回のウォーム試行の中央値。データとアクセサー構成が独立PoCと異なるため、同じ表の条件同士を比較する。
+
+| ランタイム | 経路 | 初回キー取得 ms | 初回順序計算 ms | 初回描画反映 ms | 初回割り当て MiB | 方向切り替えの描画反映 ms |
+|---|---|---:|---:|---:|---:|---:|
+| .NET 10.0.15 | ボックス化 | 290.06 | 579.38 | 891.70 | 42.03 | 475.59 |
+| .NET 10.0.15 | 型付き | 124.02 | 151.45 | 279.40 | 15.29 | 160.47 |
+| .NET 11.0.0 | ボックス化 | 289.19 | 510.83 | 810.10 | 42.03 | 476.72 |
+| .NET 11.0.0 | 型付き | 114.05 | 127.19 | 244.33 | 15.29 | 163.41 |
+
+.NET 11の同一ランタイム内では、型付き経路で初回描画反映までが約70%短縮し、割り当てが約64%減った。描画反映時間にはキー取得とソートが含まれる。描画エンジン単体の速度はこの追試の測定対象外。
+
+```powershell
+dotnet build FastDataGrid.slnx -c Release -m:1
+$bench = './benchmarks/FastDataGrid.Benchmarks/bin/Release/net10.0-windows/FastDataGrid.Benchmarks.exe'
+$env:DOTNET_ROLL_FORWARD = 'LatestPatch'
+& $bench --typed-sort artifacts/typed-sort-net10.json
+$env:DOTNET_ROLL_FORWARD = 'LatestMajor'
+& $bench --typed-sort artifacts/typed-sort-net11.json
+Remove-Item Env:DOTNET_ROLL_FORWARD
+```
+
+[.NET 10の結果](../artifacts/net11-support/integrated/typed-10.json) · [.NET 11の結果](../artifacts/net11-support/integrated/typed-11.json)
 
 ## Qiita記事向けの図
 

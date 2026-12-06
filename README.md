@@ -1,12 +1,12 @@
 # FastDataGrid
 
-FastDataGrid は .NET 10 / Windows 向けの WPF データグリッドです。固定行高の一覧、行選択、列ヘッダーからのソートを提供し、標準 `DataGrid` の仮想化とコンテナー再利用を有効にした構成と比較します。ライブラリは WPF のみを参照します。
+FastDataGrid は .NET 10 と .NET 11 に対応する Windows 向けの WPF データグリッドです。固定行高の一覧、行選択、列ヘッダーからのソートを提供し、標準 `DataGrid` の仮想化とコンテナー再利用を有効にした構成と比較します。ライブラリは WPF のみを参照します。
 
 標準 `DataGrid` は表示範囲に行、セル、ヘッダー、テキスト要素を生成し、仮想化パネルがそれらを再利用します。FastDataGrid は一つの描画面で表示範囲の文字列と画像を描き、外側の `ScrollViewer` がスクロールバーを提供します。UI Automation の論理要素は問い合わせに応じて生成します。
 
 ## 使い方
 
-WPF の .NET 10 プロジェクトから NuGet パッケージ `FastDataGrid` を参照します。ソースを使う場合は `src/FastDataGrid/FastDataGrid.csproj` を参照してください。名前空間と列を宣言し、有限の表示領域を与えてください。行データを `IList` または `IReadOnlyList<T>` で渡すと、インデックスで直接アクセスします。
+WPF の .NET 10 または .NET 11 プロジェクトから NuGet パッケージ `FastDataGrid` を参照します。NuGet はアプリのターゲットに対応する DLL を選択します。ソースを使う場合は `src/FastDataGrid/FastDataGrid.csproj` を参照してください。名前空間と列を宣言し、有限の表示領域を与えてください。行データを `IList` または `IReadOnlyList<T>` で渡すと、インデックスで直接アクセスします。
 
 ```xml
 <fast:FastDataGrid
@@ -32,6 +32,8 @@ WPF の .NET 10 プロジェクトから NuGet パッケージ `FastDataGrid` �
 
 ヘッダーの中央をドラッグすると挿入位置が線で表示され、ドロップで `Columns` の順序が変わります。表示範囲の左右端では、ドラッグ中に横へスクロールします。ユーザーによる列の並べ替えを無効にするには `CanUserReorderColumns="False"` を設定します。
 
+配列、`List<T>`、`ObservableCollection<T>` の行型が確定している場合、単純な CLR プロパティの `int`、`long`、`double`、`decimal`、`DateTime` と各 nullable 型の列は、型付き配列にキーを保存してソートします。カスタムセレクター、文字列のカルチャー照合、型の混在には従来のソート経路を使用します。
+
 矩形で行を選択するには、グリッドの `CanUserMarqueeSelect` と開始を許可する列の `CanStartMarqueeSelection` を有効にします。Gallery の既定の列順では、アイコン列と名前列より右の列が開始対象です。
 
 列の並び順と幅は `CaptureColumnLayout()` で取得できます。各列に一意で安定した `AutomationId` を設定し、次回起動時に列を定義してから保存した値を `RestoreColumnLayout(...)` に渡します。復元は保存内容に対応する列の位置と幅に適用します。追加された列やIDが空欄・重複した列は現在の位置と幅を保ち、不正な幅は現在値を使います。
@@ -40,10 +42,13 @@ WPF の .NET 10 プロジェクトから NuGet パッケージ `FastDataGrid` �
 
 ## 実行
 
+.NET 11 SDK ではライブラリとテストを両方のターゲット向けにビルドします。.NET 10 SDK の環境では `net10.0-windows` 向けにビルドできます。
+
 ```powershell
 dotnet build FastDataGrid.slnx -c Release -m:1
 dotnet run -c Release --no-build --project samples/FastDataGrid.Gallery
-dotnet run -c Release --no-build --project tests/FastDataGrid.Tests
+dotnet run -c Release --no-build --project tests/FastDataGrid.Tests -f net10.0-windows
+dotnet run -c Release --no-build --project tests/FastDataGrid.Tests -f net11.0-windows
 dotnet run -c Release --no-build --project benchmarks/FastDataGrid.Benchmarks -- artifacts/benchmark.json
 ```
 
@@ -64,13 +69,13 @@ dotnet docfx build docfx.json
 
 ## NuGet パッケージの作成
 
-リポジトリのルートで、PowerShell から次のコマンドを実行します。
+.NET 11 SDK を使い、リポジトリのルートで次のコマンドを実行します。
 
 ```powershell
-dotnet pack src/FastDataGrid/FastDataGrid.csproj -c Release -o artifacts/nuget
+dotnet pack src/FastDataGrid/FastDataGrid.csproj -c Release -m:1 -o artifacts/nuget
 ```
 
-パッケージのバージョンは [Directory.Build.props](Directory.Build.props) の `Version` で設定します。生成された `FastDataGrid.<バージョン>.nupkg` は `artifacts/nuget/` に出力されます。
+パッケージのバージョンは [Directory.Build.props](Directory.Build.props) の `Version` で設定します。生成された `FastDataGrid.<バージョン>.nupkg` は `artifacts/nuget/` に出力され、`net10.0-windows` と `net11.0-windows` 向けの DLL と XML ドキュメントを含みます。
 
 ## 結果と設計
 
