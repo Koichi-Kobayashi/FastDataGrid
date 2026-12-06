@@ -5,6 +5,7 @@ using System.Windows.Media;
 
 namespace FastDataGrid;
 
+/// <summary>FastDataGrid の列の見出し、幅、値の取得方法を定義します。</summary>
 public abstract partial class FastDataGridColumn : INotifyPropertyChanged
 {
     internal const double MaximumWidth = 1_000_000;
@@ -17,6 +18,7 @@ public abstract partial class FastDataGridColumn : INotifyPropertyChanged
     private Func<object?, object?>? sortKeySelector;
     private readonly Dictionary<(Type Type, string Property), PropertyDescriptor?> properties = new();
 
+    /// <summary>列見出しに表示する文字列を取得または設定します。</summary>
     public string Header { get => header; set { header = value ?? ""; Changed(nameof(Header)); } }
     public string AutomationId { get => automationId; set { automationId = value; Changed(nameof(AutomationId)); } }
     public bool CanStartMarqueeSelection { get; set; }
@@ -30,6 +32,7 @@ public abstract partial class FastDataGridColumn : INotifyPropertyChanged
             Changed(nameof(ShowSelectionHighlight));
         }
     }
+    /// <summary>列の幅を DIP 単位で取得または設定します。</summary>
     public double Width
     {
         get => width;
@@ -45,6 +48,7 @@ public abstract partial class FastDataGridColumn : INotifyPropertyChanged
 
     internal static bool IsValidWidth(double value) => double.IsFinite(value) && value is >= 1 and <= MaximumWidth;
 
+    /// <summary>行データからセルの値を読み取るバインディングを取得または設定します。</summary>
     public Binding? Binding
     {
         get => binding;
@@ -123,6 +127,7 @@ public abstract partial class FastDataGridColumn : INotifyPropertyChanged
     internal string Text(object? item, CultureInfo culture) =>
         Convert.ToString(Read(item, culture, typeof(string)), culture) ?? "";
 }
+/// <summary>セルに文字列を描画する列です。</summary>
 public sealed class FastDataGridTextColumn : FastDataGridColumn
 {
     private Func<object?, ImageSource?>? leadingImageSelector;
@@ -167,6 +172,7 @@ public sealed class FastDataGridTextColumn : FastDataGridColumn
     internal double LeadingImageSlot => leadingImageSelector is null ? 0 : Math.Min(Width, leadingImageSize + 8);
 }
 
+/// <summary>セルに WPF の画像ソースを描画する列です。</summary>
 public sealed class FastDataGridImageColumn : FastDataGridColumn
 {
     public string ImageName { get => imageName; set { imageName = value ?? ""; Changed(nameof(ImageName)); } }

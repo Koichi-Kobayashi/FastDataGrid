@@ -68,6 +68,7 @@ public sealed partial class FastDataGrid
         nameof(SelectionChanged), RoutingStrategy.Bubble, typeof(FastDataGridSelectionChangedEventHandler), typeof(FastDataGrid));
 
     public int SelectedIndex { get => (int)GetValue(SelectedIndexProperty); set => SetValue(SelectedIndexProperty, value); }
+    /// <summary>主選択項目を取得または設定します。選択がない場合は null です。</summary>
     public object? SelectedItem { get => GetValue(SelectedItemProperty); set => SetValue(SelectedItemProperty, value); }
     public DataGridSelectionMode SelectionMode
     {
@@ -75,7 +76,8 @@ public sealed partial class FastDataGrid
         set => SetValue(SelectionModeProperty, value);
     }
 
-    // A live, read-only projection. Counting or selecting does not enumerate the source.
+    /// <summary>現在の選択項目を読み取り専用のリストとして取得します。</summary>
+    /// <remarks>このリストは選択の変更を反映します。件数の取得は行データを列挙しません。</remarks>
     public IReadOnlyList<object?> SelectedItems { get; }
 
     /// <summary>表示順で指定した行が選択されているか、選択項目を列挙せずに調べます。</summary>

@@ -1,8 +1,22 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <PackageId>FastDataGrid</PackageId>
+    <Authors>FastDataGrid contributors</Authors>
     <Description>Viewport-rendered WPF data grid.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/Koichi-Kobayashi/FastDataGrid</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/Koichi-Kobayashi/FastDataGrid</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReleaseNotes>.NET 10 WPF向けの初回公開プレビューです。導入ガイドとIntelliSense用のXMLドキュメントを同梱しています。</PackageReleaseNotes>
+    <PackageTags>wpf;datagrid;virtualization;windows</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- プレビュー版では、記述済みの公開 API コメントを NuGet と DocFX に反映する。 -->
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>
+  <ItemGroup>
+    <None Include="../../docs/nuget-readme.md" Pack="true" PackagePath="README.md" />
+  </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="FastDataGrid.Tests" />
     <InternalsVisibleTo Include="FastDataGrid.Benchmarks" />

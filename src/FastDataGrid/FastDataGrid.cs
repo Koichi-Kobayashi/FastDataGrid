@@ -12,6 +12,7 @@ namespace FastDataGrid;
 
 public readonly record struct FastDataGridHit(int Row, int Column);
 
+/// <summary>表示範囲の行と列を描画する、固定行高の WPF データグリッドです。</summary>
 public sealed partial class FastDataGrid : Decorator
 {
     private IIndexedItems items = IndexedItems.Create(null);
@@ -35,7 +36,11 @@ public sealed partial class FastDataGrid : Decorator
     public static readonly DependencyProperty RowAutomationIdLookupProperty = DependencyProperty.Register(
         nameof(RowAutomationIdLookup), typeof(Func<string, int>), typeof(FastDataGrid), new FrameworkPropertyMetadata(null));
 
+    /// <summary>行として表示するコレクションを取得または設定します。</summary>
+    /// <remarks>インデックス付きのコレクションは、表示する行を直接読み取ります。</remarks>
     public IEnumerable? ItemsSource { get => (IEnumerable?)GetValue(ItemsSourceProperty); set => SetValue(ItemsSourceProperty, value); }
+
+    /// <summary>データ行の固定の高さを DIP 単位で取得または設定します。</summary>
     public double RowHeight { get => (double)GetValue(RowHeightProperty); set => SetValue(RowHeightProperty, value); }
     public Func<object?, string?>? RowAutomationIdSelector
     {
@@ -47,7 +52,10 @@ public sealed partial class FastDataGrid : Decorator
         get => (Func<string, int>?)GetValue(RowAutomationIdLookupProperty);
         set => SetValue(RowAutomationIdLookupProperty, value);
     }
+    /// <summary>表示順で並んだ列定義のコレクションを取得します。</summary>
     public ObservableCollection<FastDataGridColumn> Columns { get; } = [];
+
+    /// <summary>データ行の件数を取得します。</summary>
     public int RowCount => items.Count;
     public double HorizontalOffset => surface.HorizontalOffset;
     public double VerticalOffset => surface.VerticalOffset;

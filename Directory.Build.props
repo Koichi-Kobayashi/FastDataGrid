@@ -6,4 +6,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <EnableNETAnalyzers>true</EnableNETAnalyzers>
   </PropertyGroup>
+
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'FastDataGrid'">
+    <Version>0.1.0-preview.1</Version>
+  </PropertyGroup>
 </Project>

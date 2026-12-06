@@ -1,0 +1,4 @@
+- name: インストールと使い方
+  href: nuget-readme.md
+- name: API リファレンス
+  href: ../artifacts/docfx/api/toc.yml

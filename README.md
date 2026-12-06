@@ -6,7 +6,7 @@ FastDataGrid は .NET 10 / Windows 向けの WPF データグリッドです。�
 
 ## 使い方
 
-WPF の .NET 10 プロジェクトから `src/FastDataGrid/FastDataGrid.csproj` を参照します。名前空間と列を宣言し、有限の表示領域を与えてください。行データを `IList` または `IReadOnlyList<T>` で渡すと、インデックスで直接アクセスします。
+WPF の .NET 10 プロジェクトから NuGet パッケージ `FastDataGrid` を参照します。ソースを使う場合は `src/FastDataGrid/FastDataGrid.csproj` を参照してください。名前空間と列を宣言し、有限の表示領域を与えてください。行データを `IList` または `IReadOnlyList<T>` で渡すと、インデックスで直接アクセスします。
 
 ```xml
 <fast:FastDataGrid
@@ -51,6 +51,27 @@ Gallery では標準 WPF DataGrid、セルテンプレートを簡素化した D
 
 ![FastDataGrid Gallery](docs/gallery.png)
 
+## ドキュメント
+
+[インストールと使い方](docs/nuget-readme.md) に、WPF プロジェクトで一覧を表示する例があります。API リファレンスを生成するには、リポジトリのルートで次のコマンドを実行します。ブラウザーで `artifacts/docfx/site/index.html` を開きます。
+
+```powershell
+dotnet build src/FastDataGrid/FastDataGrid.csproj -c Release
+dotnet tool restore
+dotnet docfx metadata docfx.json
+dotnet docfx build docfx.json
+```
+
+## NuGet パッケージの作成
+
+リポジトリのルートで、PowerShell から次のコマンドを実行します。
+
+```powershell
+dotnet pack src/FastDataGrid/FastDataGrid.csproj -c Release -o artifacts/nuget
+```
+
+パッケージのバージョンは [Directory.Build.props](Directory.Build.props) の `Version` で設定します。生成された `FastDataGrid.<バージョン>.nupkg` は `artifacts/nuget/` に出力されます。
+
 ## 結果と設計
 
 Phase 1 の100万行・7列の比較では、最適化 DataGrid に対して初回公開は265.0 → 52.2 ms、Visual 数は1,045 → 43でした。
@@ -63,7 +84,7 @@ Phase 1 の100万行・7列の比較では、最適化 DataGrid に対して初�
 - [バインディング](docs/binding.md) · [選択](docs/selection.md) · [UI Automation](docs/automation.md)
 - [Fast Explorer の調査と互換性](docs/compatibility.md) · [ロードマップ](docs/roadmap.md)
 
-行の単一・複数選択、`SelectedItem` / `SelectedIndex` バインディング、Ctrl・Shift・Ctrl+A に対応しています。テキスト列のヘッダーをクリックすると昇順・降順が切り替わり、選択とフォーカスは同じ項目に残ります。UI Automation は Grid、GridItem、Table、TableItem、Selection、SelectionItem、ItemContainer、VirtualizedItem、Scroll、ScrollItem に対応しています。セル選択、編集、セルテンプレート、列の自動生成、グループ化、可変行高は今後の範囲です。公開 API は標準 DataGrid の完全互換ではありません。NuGet 配布は準備段階です。
+行の単一・複数選択、`SelectedItem` / `SelectedIndex` バインディング、Ctrl・Shift・Ctrl+A に対応しています。テキスト列のヘッダーをクリックすると昇順・降順が切り替わり、選択とフォーカスは同じ項目に残ります。ホストがグループ情報を渡す場合は `IFastDataGridGroupedItems` を使えます。UI Automation は Grid、GridItem、Table、TableItem、Selection、SelectionItem、ItemContainer、VirtualizedItem、Scroll、ScrollItem に対応しています。セル選択、編集、セルテンプレート、列の自動生成、可変行高は今後の範囲です。公開 API は標準 DataGrid の完全互換ではありません。NuGet 向けにはプレビューパッケージを用意しています。
 
 [MIT License](LICENSE)
 

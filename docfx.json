@@ -1,0 +1,21 @@
+{
+  "metadata": [
+    {
+      "src": [{"files": ["src/FastDataGrid/bin/Release/net10.0-windows/FastDataGrid.dll"]}],
+      "dest": "artifacts/docfx/api"
+    }
+  ],
+  "build": {
+    "content": [
+      {"src": "docs", "files": ["index.md", "nuget-readme.md", "toc.yml"]},
+      {"src": "artifacts/docfx/api", "files": ["*.yml"], "dest": "api"}
+    ],
+    "output": "artifacts/docfx/site",
+    "template": ["default", "modern"],
+    "globalMetadata": {
+      "_appName": "FastDataGrid",
+      "_appTitle": "FastDataGrid",
+      "_enableSearch": true
+    }
+  }
+}
